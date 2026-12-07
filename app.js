@@ -141,7 +141,10 @@
   const stemOf = (n) => { const i = n.lastIndexOf('.'); return (i > 0 ? n.slice(0, i) : n).toLowerCase(); };
   const extOf = (n) => { const i = n.lastIndexOf('.'); return i > 0 ? n.slice(i + 1).toLowerCase() : ''; };
 
-  /** 選ばれたファイル（zip または展開済みのファイル）を { path, size, blob(type) } の一覧にする */
+  /**
+   * 選ばれたファイルを一覧にする。
+   * zip の中身は { path, zip: File, entry }、展開済みのファイルは { path, file: File }
+   */
   async function collectItems(files, onStep) {
     const items = [];
     let zi = 0;
@@ -150,27 +153,19 @@
         zi++;
         onStep(`zip を読んでいます（${zi}）…`);
         const entries = await Zip.list(f);
-        for (const e of entries) {
-          items.push({ path: e.name, size: e.size, blob: (type) => Zip.blob(f, e, type) });
-        }
+        for (const e of entries) items.push({ path: e.name, zip: f, entry: e });
       } else {
         const path = (f.webkitRelativePath || f.name).replace(/\\/g, '/');
-        items.push({ path, size: f.size, blob: async (type) => (type ? new Blob([f], { type }) : f) });
+        items.push({ path, file: f });
       }
     }
     return items;
   }
 
-  /** 同時にいくつかずつ処理する */
-  async function pool(list, limit, fn) {
-    let next = 0;
-    const workers = Array.from({ length: Math.min(limit, list.length) }, async () => {
-      while (next < list.length) {
-        const i = next++;
-        await fn(list[i], i);
-      }
-    });
-    await Promise.all(workers);
+  /** 1 件の中身を Uint8Array で読む */
+  async function readItem(it) {
+    if (it.zip) return Zip.read(it.zip, it.entry);
+    return new Uint8Array(await it.file.arrayBuffer());
   }
 
   function toNote(j, path) {
@@ -216,9 +211,6 @@
     document.body.classList.add('busy');
 
     try {
-      if (!('DecompressionStream' in window)) {
-        throw new Error('このブラウザは zip の展開に対応していません。iPadOS / Safari を 16.4 以降に更新してください。');
-      }
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
       setProg('ファイルを確認しています…');
@@ -230,22 +222,37 @@
       const notes = [];
       const noteDirs = new Set();
       let done = 0;
-      await pool(jsons, 16, async (it) => {
-        try {
-          const text = await (await it.blob()).text();
-          const j = JSON.parse(text);
-          if (j && typeof j === 'object' && ('textContent' in j || 'listContent' in j) && ('userEditedTimestampUsec' in j || 'isTrashed' in j)) {
-            notes.push(toNote(j, it.path));
-            noteDirs.add(dirName(it.path));
+      const td = new TextDecoder('utf-8');
+      const addJson = (path, bytes) => {
+        if (bytes instanceof Uint8Array) {
+          try {
+            const j = JSON.parse(td.decode(bytes));
+            if (j && typeof j === 'object' && ('textContent' in j || 'listContent' in j) && ('userEditedTimestampUsec' in j || 'isTrashed' in j)) {
+              notes.push(toNote(j, path));
+              noteDirs.add(dirName(path));
+            }
+          } catch (e) {
+            // メモ以外の JSON や壊れたファイルは飛ばす
           }
-        } catch (e) {
-          // メモ以外の JSON や壊れたファイルは飛ばす
         }
         done++;
         if (done % 200 === 0 || done === jsons.length) {
           setProg(`メモを読み込んでいます ${nf.format(done)} / ${nf.format(jsons.length)}`, done / jsons.length);
         }
-      });
+      };
+      // zip の中の JSON は、zip ごとにまとめて読む（iPad でメモリが足りなくならないように）
+      const byZip = new Map();
+      for (const it of jsons) {
+        if (it.zip) {
+          if (!byZip.has(it.zip)) byZip.set(it.zip, []);
+          byZip.get(it.zip).push(it.entry);
+        } else {
+          addJson(it.path, await readItem(it).catch((e) => e));
+        }
+      }
+      for (const [zf, entries] of byZip) {
+        await Zip.each(zf, entries, (e, bytes) => addJson(e.name, bytes));
+      }
       if (!notes.length) throw new Error('Keep のメモが見つかりませんでした。');
 
       // ID の重複をなくす
@@ -307,20 +314,27 @@
           bufBytes = 0;
           await imgPutMany(b);
         };
-        // 書き込みはまとめて、展開は並列で
-        await pool(list, 4, async ([key, it]) => {
+        // 1 枚ずつ展開して、ある程度たまったらまとめて書き込む
+        for (const [key, it] of list) {
           const type = IMG_EXT[extOf(key)] || '';
-          const blob = await it.blob(type);
-          // Safari で安定させるため ArrayBuffer で保存する
-          buf.push([key, { type, buf: await blob.arrayBuffer() }]);
-          bufBytes += blob.size;
-          imgCount++;
           done++;
-          if (buf.length >= 30 || bufBytes > 20 * 1024 * 1024) await flush();
+          let u8;
+          try {
+            u8 = await readItem(it);
+          } catch (e) {
+            console.warn(key, e);
+            continue;
+          }
+          // Safari で安定させるため Blob ではなく ArrayBuffer で保存する
+          const ab = u8.byteOffset === 0 && u8.byteLength === u8.buffer.byteLength ? u8.buffer : u8.slice().buffer;
+          buf.push([key, { type, buf: ab }]);
+          bufBytes += ab.byteLength;
+          imgCount++;
+          if (buf.length >= 20 || bufBytes > 8 * 1024 * 1024) await flush();
           if (done % 10 === 0 || done === list.length) {
             setProg(`画像を保存しています ${nf.format(done)} / ${nf.format(list.length)}`, done / list.length);
           }
-        });
+        }
         await flush();
       }
 
