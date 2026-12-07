@@ -1,5 +1,5 @@
 /* オフラインでも開けるように、アプリ本体をキャッシュする（メモのデータは IndexedDB にある） */
-const CACHE = 'keep-shuffle-v2';
+const CACHE = 'keep-shuffle-v3';
 const FILES = ['./', 'index.html', 'app.js', 'zip.js', 'style.css', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

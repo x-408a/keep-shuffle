@@ -2,6 +2,9 @@
 (() => {
   'use strict';
 
+  // 直したら上げる（画面に表示して、新しい版に入れ替わったかを確かめられるようにする）
+  const VERSION = '3';
+
   // ---------- 保存（IndexedDB / localStorage） ----------
   const DB_NAME = 'keep-shuffle';
   let dbPromise = null;
@@ -145,14 +148,18 @@
    * 選ばれたファイルを一覧にする。
    * zip の中身は { path, zip: File, entry }、展開済みのファイルは { path, file: File }
    */
-  async function collectItems(files, onStep) {
+  async function collectItems(files, onStep, warnings) {
     const items = [];
     let zi = 0;
     for (const f of files) {
       if (extOf(f.name) === 'zip') {
         zi++;
         onStep(`zip を読んでいます（${zi}）…`);
+        if (!f.size) throw new Error(`${f.name} が空のファイルとして渡されました。iPad の空き容量を確かめてから、もう一度選んでください。`);
         const entries = await Zip.list(f);
+        if (entries.truncated) {
+          warnings.push(`${f.name}（${(f.size / 1048576).toFixed(1)} MB）は途中で切れていたため、読めたところまでを取り込みました。ダウンロードやコピーが最後まで終わっていない可能性があります。`);
+        }
         for (const e of entries) items.push({ path: e.name, zip: f, entry: e });
       } else {
         const path = (f.webkitRelativePath || f.name).replace(/\\/g, '/');
@@ -214,7 +221,8 @@
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
       setProg('ファイルを確認しています…');
-      const items = await collectItems(files, (t) => setProg(t));
+      const warnings = [];
+      const items = await collectItems(files, (t) => setProg(t), warnings);
       const jsons = items.filter((it) => extOf(it.path) === 'json');
       if (!jsons.length) throw new Error('メモ（.json）が見つかりませんでした。Takeout の zip を選んでいるか確かめてください。');
 
@@ -343,6 +351,7 @@
       await kvSet('data', data);
       prog.hidden = true;
       start(data, true);
+      if (warnings.length) setTimeout(() => alert(warnings.join('\n\n')), 100);
     } catch (e) {
       console.error(e);
       prog.hidden = true;
@@ -852,6 +861,7 @@
 
   // ---------- 起動 ----------
   async function boot() {
+    $$('.version').forEach((x) => { x.textContent = `バージョン ${VERSION}`; });
     if (!/iPad|iPhone|Android|Mobile/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent))) {
       document.body.classList.add('is-desktop');
     }

@@ -43,8 +43,9 @@ const Zip = (() => {
   })();
   const FIXED_D = huff(new Uint8Array(30).fill(5), 30);
 
-  function inflateRaw(src, outSize) {
-    let out = new Uint8Array(outSize > 0 ? outSize : Math.max(1024, src.length * 4));
+  /** info を渡すと、info.used に読んだバイト数が入る */
+  function inflateRaw(src, outSize, info) {
+    let out = new Uint8Array(outSize > 0 ? outSize : Math.min(Math.max(1024, src.length * 4), 256 * 1024));
     let op = 0;
     let ip = 0;
     let bitbuf = 0;
@@ -163,6 +164,7 @@ const Zip = (() => {
         throw bad();
       }
     } while (!last);
+    if (info) info.used = ip; // bitcnt は 8 未満なので、ip がちょうど deflate データの終わり
     return op === out.length ? out : out.subarray(0, op);
   }
 
@@ -181,7 +183,7 @@ const Zip = (() => {
         break;
       }
     }
-    if (eocd < 0) throw new Error(`${file.name} は zip として読めません`);
+    if (eocd < 0) return scan(file); // 末尾の目次がない（途中で切れているなど）
 
     let count = u16(tail, eocd + 10);
     let cdSize = u32(tail, eocd + 12);
@@ -232,6 +234,122 @@ const Zip = (() => {
       }
       p += 46 + nameLen + extraLen + commentLen;
     }
+    return entries;
+  }
+
+  /**
+   * 末尾の目次（セントラルディレクトリ）が無い zip を、先頭から順に読んで一覧を作る。
+   * 途中で切れていたら、そこまでの一覧に truncated = true を付けて返す。
+   */
+  async function scan(file) {
+    const entries = [];
+    const WIN = 4 * 1024 * 1024;
+    let winStart = 0;
+    let win = new Uint8Array(0);
+    // [at, at + len) が手元の窓に入るように読む。ファイルの外なら false
+    async function need(at, len) {
+      if (at >= winStart && at + len <= winStart + win.length) return true;
+      if (at + len > file.size) return false;
+      winStart = at;
+      win = await bytes(file, at, Math.min(file.size, at + Math.max(len, WIN)));
+      return true;
+    }
+    const isSig = (v) => v === 0x04034b50 || v === 0x02014b50 || v === 0x06054b50 || v === 0x06064b50;
+
+    let pos = 0;
+    let truncated = false;
+    for (;;) {
+      if (!(await need(pos, 30))) { truncated = true; break; }
+      let o = pos - winStart;
+      const sig = u32(win, o);
+      if (sig === 0x02014b50 || sig === 0x06054b50 || sig === 0x06064b50) break; // 目次まで来た
+      if (sig !== 0x04034b50) { truncated = true; break; }
+      const flags = u16(win, o + 6);
+      const method = u16(win, o + 8);
+      let compSize = u32(win, o + 18);
+      let size = u32(win, o + 22);
+      const nameLen = u16(win, o + 26);
+      const extraLen = u16(win, o + 28);
+      if (!(await need(pos, 30 + nameLen + extraLen))) { truncated = true; break; }
+      o = pos - winStart;
+      const name = td.decode(win.subarray(o + 30, o + 30 + nameLen));
+      let q = o + 30 + nameLen;
+      const qEnd = q + extraLen;
+      while (q + 4 <= qEnd) {
+        const id = u16(win, q);
+        const len = u16(win, q + 2);
+        if (id === 0x0001 && len >= 16) {
+          size = u64(win, q + 4);
+          compSize = u64(win, q + 12);
+        }
+        q += 4 + len;
+      }
+      const dataStart = pos + 30 + nameLen + extraLen;
+      const desc = (flags & 8) !== 0;
+
+      if (desc && compSize === 0) {
+        // サイズが後ろ（データディスクリプター）にしか書かれていない
+        // （手元の窓をそのまま使い、足りないときだけ読み足す）
+        let res = null;
+        if (method === 0) {
+          // 無圧縮：ディスクリプターの署名を探し、書かれたサイズと距離が合うところを終わりとみなす
+          let at = dataStart;
+          while (!res && at < file.size) {
+            await need(at, Math.min(WIN, file.size - at));
+            const lim = win.length;
+            let k = at - winStart;
+            for (; k + 16 <= lim; k++) {
+              if (win[k] !== 0x50 || u32(win, k) !== 0x08074b50) continue;
+              const dist = winStart + k - dataStart;
+              if (u32(win, k + 8) === dist || (k + 24 <= lim && u64(win, k + 8) === dist)) {
+                res = { used: dist, size: dist };
+                break;
+              }
+            }
+            if (res || winStart + lim >= file.size) break;
+            at = winStart + lim - 24; // 窓の境目にかかった署名も見つけられるよう少し重ねる
+          }
+        } else if (method === 8) {
+          // deflate：展開してみて、使ったバイト数を長さとする
+          let len = Math.min(64 * 1024, file.size - dataStart);
+          for (;;) {
+            await need(dataStart, len);
+            const data = win.subarray(dataStart - winStart);
+            try {
+              const info = {};
+              const out = inflateRaw(data, 0, info);
+              res = { used: info.used, size: out.length };
+              break;
+            } catch (e) {
+              if (winStart + win.length >= file.size || len >= 256 * 1024 * 1024) break;
+              len = Math.min(file.size - dataStart, Math.max(len, data.length) * 4);
+            }
+          }
+        }
+        if (!res) { truncated = true; break; }
+        compSize = res.used;
+        size = res.size;
+      }
+      if (dataStart + compSize > file.size) { truncated = true; break; }
+      if (!name.endsWith('/')) entries.push({ name, method, compSize, size, offset: pos, hint: nameLen + extraLen });
+      pos = dataStart + compSize;
+
+      if (desc) {
+        // [署名] CRC・圧縮後サイズ・元のサイズ（ZIP64 なら 8 バイトずつ）
+        if (!(await need(pos, 4))) { truncated = true; break; }
+        if (u32(win, pos - winStart) === 0x08074b50) pos += 4;
+        if (await need(pos + 12, 4) && isSig(u32(win, pos + 12 - winStart))) pos += 12;
+        else pos += 20;
+      }
+    }
+
+    if (!entries.length) {
+      const head = await bytes(file, 0, Math.min(8, file.size));
+      const hex = [...head].map((b) => b.toString(16).padStart(2, '0')).join(' ');
+      throw new Error(`${file.name}（${(file.size / 1048576).toFixed(1)} MB）は zip として読めません（先頭: ${hex || 'なし'}）`);
+    }
+    entries.recovered = true;
+    entries.truncated = truncated;
     return entries;
   }
 
