@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Keep Shuffle</title>
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Keep Shuffle">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="bar" id="bar" hidden>
+  <div class="bar-row">
+    <h1 class="logo">Keep&nbsp;Shuffle</h1>
+    <div class="search">
+      <input type="search" id="q" placeholder="キーワード（スペースで AND）" autocomplete="off" enterkeyhint="search">
+    </div>
+    <div class="bar-actions">
+      <button type="button" class="btn" id="btn-filter" aria-expanded="false">絞り込み<span class="badge" id="filter-badge" hidden></span></button>
+      <div class="seg" role="group" aria-label="表示">
+        <button type="button" data-view="card">カード</button>
+        <button type="button" data-view="grid">グリッド</button>
+      </div>
+      <button type="button" class="btn btn-primary" id="btn-shuffle">シャッフル</button>
+      <button type="button" class="btn btn-icon" id="btn-menu" aria-label="設定">⋯</button>
+    </div>
+  </div>
+
+  <div class="filter" id="filter" hidden>
+    <fieldset>
+      <legend>状態</legend>
+      <label class="chk"><input type="checkbox" data-state="normal"> 通常</label>
+      <label class="chk"><input type="checkbox" data-state="archived"> アーカイブ</label>
+      <label class="chk"><input type="checkbox" data-state="trashed"> ゴミ箱</label>
+      <label class="chk"><input type="checkbox" id="f-pinned"> ピン留めのみ</label>
+    </fieldset>
+    <fieldset>
+      <legend>ラベル</legend>
+      <select id="f-label"></select>
+    </fieldset>
+    <fieldset>
+      <legend>作成した年</legend>
+      <select id="f-year-from"></select>
+      <span class="sep">〜</span>
+      <select id="f-year-to"></select>
+    </fieldset>
+    <fieldset>
+      <legend>種類</legend>
+      <select id="f-kind">
+        <option value="all">すべて</option>
+        <option value="text">テキスト</option>
+        <option value="list">チェックリスト</option>
+        <option value="image">画像あり</option>
+      </select>
+    </fieldset>
+    <fieldset class="only-track">
+      <legend>既読</legend>
+      <select id="f-read">
+        <option value="all">すべて</option>
+        <option value="unreadFirst">未読を先に</option>
+        <option value="unread">未読のみ</option>
+      </select>
+    </fieldset>
+    <div class="filter-foot">
+      <button type="button" class="btn" id="btn-filter-reset">条件をクリア</button>
+    </div>
+  </div>
+
+  <div class="status" id="status"></div>
+</header>
+
+<main id="main">
+  <!-- 取り込み -->
+  <section class="import" id="view-import" hidden>
+    <div class="import-box">
+      <h1 class="import-title">Keep Shuffle</h1>
+      <p class="lead">Google Keep のメモを、ランダムに読み返すアプリです。</p>
+
+      <ol class="steps">
+        <li><a href="https://takeout.google.com/" target="_blank" rel="noopener">Google データ エクスポート</a>で「Keep」だけを選んでエクスポートします。</li>
+        <li>届いた zip を、この端末に保存します（iPad なら「ファイル」アプリ）。</li>
+        <li>下のボタンで zip を選びます。複数に分かれているときは、まとめて選んでください。</li>
+      </ol>
+
+      <label class="chk import-opt"><input type="checkbox" id="imp-images" checked> 画像も取り込む</label>
+
+      <div class="import-buttons">
+        <label class="btn btn-primary btn-big">
+          zip を選ぶ
+          <input type="file" id="imp-zip" accept=".zip,application/zip" multiple hidden>
+        </label>
+        <label class="btn btn-big only-desktop">
+          展開したフォルダを選ぶ
+          <input type="file" id="imp-dir" webkitdirectory multiple hidden>
+        </label>
+      </div>
+
+      <div class="progress" id="imp-progress" hidden>
+        <div class="progress-label" id="imp-label"></div>
+        <div class="progress-bar"><div id="imp-bar"></div></div>
+      </div>
+      <p class="error" id="imp-error" hidden></p>
+
+      <p class="hint">メモはこの端末のブラウザの中だけに保存され、外部には送信されません。</p>
+      <p class="hint">iPad では、先に Safari の共有ボタンから「ホーム画面に追加」し、ホーム画面のアプリを開いてから取り込むのがおすすめです（Safari とホーム画面のアプリでは保存場所が別になります。ホーム画面のアプリは、しばらく開かなくてもデータが消されにくくなります）。</p>
+      <button type="button" class="btn" id="btn-import-cancel" hidden>戻る</button>
+    </div>
+  </section>
+
+  <!-- カード -->
+  <section class="view-card" id="view-card" hidden>
+    <article class="note note-big" id="card"></article>
+  </section>
+
+  <!-- グリッド -->
+  <section class="view-grid" id="view-grid" hidden>
+    <div class="grid" id="grid"></div>
+    <div class="sentinel" id="sentinel"></div>
+  </section>
+
+  <p class="empty" id="empty" hidden>条件に合うメモがありません。</p>
+  <p class="loading" id="loading">読み込み中…</p>
+</main>
+
+<nav class="pager" id="pager" hidden>
+  <button type="button" class="btn pager-btn" id="btn-prev" aria-label="前へ">‹ 前</button>
+  <span class="pager-pos" id="pager-pos"></span>
+  <button type="button" class="btn pager-btn btn-primary" id="btn-next" aria-label="次へ">次 ›</button>
+</nav>
+
+<dialog class="menu" id="menu">
+  <form method="dialog" class="menu-inner">
+    <h2>設定</h2>
+    <label class="switch-row">
+      <span>
+        既読管理
+        <small>表示したメモを既読として記録します。オフにすると記録も絞り込みも止まります。</small>
+      </span>
+      <input type="checkbox" id="opt-track" class="switch">
+    </label>
+    <p class="menu-info" id="menu-read"></p>
+    <button type="button" class="btn" id="btn-read-reset">既読をすべてリセット</button>
+
+    <hr>
+    <p class="menu-info" id="menu-data"></p>
+    <button type="button" class="btn" id="btn-reimport">データを取り込み直す</button>
+    <button type="button" class="btn btn-danger" id="btn-delete">この端末からデータを削除</button>
+
+    <hr>
+    <p class="menu-info">操作：← → ／ スワイプで前後、S でシャッフル、G で表示切り替え、/ で検索</p>
+    <div class="menu-foot"><button class="btn btn-primary" value="close">閉じる</button></div>
+  </form>
+</dialog>
+
+<script src="zip.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

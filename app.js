@@ -1,0 +1,860 @@
+/* Keep Shuffle 本体 */
+(() => {
+  'use strict';
+
+  // ---------- 保存（IndexedDB / localStorage） ----------
+  const DB_NAME = 'keep-shuffle';
+  let dbPromise = null;
+  function db() {
+    if (!dbPromise) {
+      dbPromise = new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const d = req.result;
+          d.createObjectStore('kv');
+          d.createObjectStore('img');
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+    return dbPromise;
+  }
+  async function idb(store, mode, fn) {
+    const d = await db();
+    return new Promise((resolve, reject) => {
+      const tx = d.transaction(store, mode);
+      const st = tx.objectStore(store);
+      let result;
+      const r = fn(st);
+      if (r) r.onsuccess = () => { result = r.result; };
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('保存に失敗しました（容量不足の可能性があります）'));
+    });
+  }
+  const kvGet = (k) => idb('kv', 'readonly', (s) => s.get(k));
+  const kvSet = (k, v) => idb('kv', 'readwrite', (s) => s.put(v, k));
+  async function imgPutMany(items) {
+    const d = await db();
+    return new Promise((resolve, reject) => {
+      const tx = d.transaction('img', 'readwrite');
+      const st = tx.objectStore('img');
+      for (const [k, v] of items) st.put(v, k);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('画像の保存に失敗しました（容量不足の可能性があります）'));
+    });
+  }
+  const imgGet = (k) => idb('img', 'readonly', (s) => s.get(k));
+  async function clearAll() {
+    await idb('kv', 'readwrite', (s) => { s.clear(); });
+    await idb('img', 'readwrite', (s) => { s.clear(); });
+  }
+
+  const LS_SETTINGS = 'ks-settings';
+  const LS_READ = 'ks-read';
+  const DEFAULTS = {
+    view: 'card',
+    track: true,
+    readMode: 'all',
+    states: { normal: true, archived: true, trashed: false },
+    pinnedOnly: false,
+    label: '',
+    yearFrom: '',
+    yearTo: '',
+    kind: 'all',
+    q: '',
+  };
+  function loadSettings() {
+    try {
+      const s = JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}');
+      return { ...DEFAULTS, ...s, states: { ...DEFAULTS.states, ...(s.states || {}) } };
+    } catch (e) {
+      return { ...DEFAULTS };
+    }
+  }
+  function saveSettings() {
+    localStorage.setItem(LS_SETTINGS, JSON.stringify(S.set));
+  }
+  function loadRead() {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(LS_READ) || '[]'));
+    } catch (e) {
+      return new Set();
+    }
+  }
+  let readTimer = 0;
+  function saveReadSoon() {
+    clearTimeout(readTimer);
+    readTimer = setTimeout(() => localStorage.setItem(LS_READ, JSON.stringify([...S.read])), 800);
+  }
+
+  // ---------- 状態 ----------
+  const S = {
+    data: null, // { labels, notes, importedAt, imgCount }
+    hay: [], // 検索用の文字列
+    years: [], // 作成年
+    order: [], // 表示順（notes の添字）
+    pos: 0,
+    set: loadSettings(),
+    read: loadRead(),
+    terms: [],
+    termRe: null,
+    gridCount: 0,
+  };
+
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => [...document.querySelectorAll(sel)];
+  const el = {
+    bar: $('#bar'), q: $('#q'), filter: $('#filter'), btnFilter: $('#btn-filter'), filterBadge: $('#filter-badge'),
+    status: $('#status'), vImport: $('#view-import'), vCard: $('#view-card'), vGrid: $('#view-grid'),
+    card: $('#card'), grid: $('#grid'), sentinel: $('#sentinel'), empty: $('#empty'), loading: $('#loading'),
+    pager: $('#pager'), pagerPos: $('#pager-pos'), menu: $('#menu'),
+    fLabel: $('#f-label'), fYearFrom: $('#f-year-from'), fYearTo: $('#f-year-to'), fKind: $('#f-kind'),
+    fRead: $('#f-read'), fPinned: $('#f-pinned'), optTrack: $('#opt-track'),
+  };
+
+  const nf = new Intl.NumberFormat('ja-JP');
+  const isTyping = () => {
+    const a = document.activeElement;
+    return a && (a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.tagName === 'TEXTAREA');
+  };
+
+  // ---------- 取り込み ----------
+  function hashId(str) {
+    // cyrb53（53bit のハッシュ）→ 36 進
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  }
+
+  const IMG_EXT = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', bmp: 'image/bmp' };
+  const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
+  const dirName = (p) => p.slice(0, p.lastIndexOf('/') + 1);
+  const stemOf = (n) => { const i = n.lastIndexOf('.'); return (i > 0 ? n.slice(0, i) : n).toLowerCase(); };
+  const extOf = (n) => { const i = n.lastIndexOf('.'); return i > 0 ? n.slice(i + 1).toLowerCase() : ''; };
+
+  /** 選ばれたファイル（zip または展開済みのファイル）を { path, size, blob(type) } の一覧にする */
+  async function collectItems(files, onStep) {
+    const items = [];
+    let zi = 0;
+    for (const f of files) {
+      if (extOf(f.name) === 'zip') {
+        zi++;
+        onStep(`zip を読んでいます（${zi}）…`);
+        const entries = await Zip.list(f);
+        for (const e of entries) {
+          items.push({ path: e.name, size: e.size, blob: (type) => Zip.blob(f, e, type) });
+        }
+      } else {
+        const path = (f.webkitRelativePath || f.name).replace(/\\/g, '/');
+        items.push({ path, size: f.size, blob: async (type) => (type ? new Blob([f], { type }) : f) });
+      }
+    }
+    return items;
+  }
+
+  /** 同時にいくつかずつ処理する */
+  async function pool(list, limit, fn) {
+    let next = 0;
+    const workers = Array.from({ length: Math.min(limit, list.length) }, async () => {
+      while (next < list.length) {
+        const i = next++;
+        await fn(list[i], i);
+      }
+    });
+    await Promise.all(workers);
+  }
+
+  function toNote(j, path) {
+    const n = { i: hashId(baseName(path)) };
+    const title = (j.title || '').trim();
+    if (title) n.t = title;
+    const body = (j.textContent || '').replace(/\s+$/, '');
+    if (body) n.b = body;
+    if (Array.isArray(j.listContent) && j.listContent.length) {
+      n.l = j.listContent.map((it) => [String(it.text || ''), it.isChecked ? 1 : 0]);
+    }
+    if (Array.isArray(j.labels) && j.labels.length) n._labels = j.labels.map((l) => l && l.name).filter(Boolean);
+    if (j.color && j.color !== 'DEFAULT') n.c = j.color;
+    const f = (j.isPinned ? 1 : 0) | (j.isArchived ? 2 : 0) | (j.isTrashed ? 4 : 0);
+    if (f) n.f = f;
+    const ed = j.userEditedTimestampUsec ? Math.floor(j.userEditedTimestampUsec / 1e6) : 0;
+    const cr = j.createdTimestampUsec ? Math.floor(j.createdTimestampUsec / 1e6) : ed;
+    n.cr = cr;
+    if (ed && ed !== cr) n.ed = ed;
+    if (Array.isArray(j.attachments)) {
+      const att = j.attachments
+        .filter((a) => a && a.filePath && (!a.mimetype || a.mimetype.startsWith('image/')))
+        .map((a) => baseName(String(a.filePath).replace(/\\/g, '/')));
+      if (att.length) n._att = att;
+    }
+    if (Array.isArray(j.annotations)) {
+      const a = j.annotations.filter((x) => x && x.url).map((x) => [x.url, x.title || '']);
+      if (a.length) n.a = a;
+    }
+    return n;
+  }
+
+  async function runImport(files) {
+    const withImages = $('#imp-images').checked;
+    const prog = $('#imp-progress'), label = $('#imp-label'), bar = $('#imp-bar'), err = $('#imp-error');
+    const setProg = (text, ratio) => {
+      label.textContent = text;
+      bar.style.width = ratio == null ? '0' : `${Math.round(ratio * 100)}%`;
+    };
+    err.hidden = true;
+    prog.hidden = false;
+    $$('.import-buttons input, .import-buttons label, #btn-import-cancel').forEach((x) => x.setAttribute('aria-disabled', 'true'));
+    document.body.classList.add('busy');
+
+    try {
+      if (!('DecompressionStream' in window)) {
+        throw new Error('このブラウザは zip の展開に対応していません。iPadOS / Safari を 16.4 以降に更新してください。');
+      }
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+      setProg('ファイルを確認しています…');
+      const items = await collectItems(files, (t) => setProg(t));
+      const jsons = items.filter((it) => extOf(it.path) === 'json');
+      if (!jsons.length) throw new Error('メモ（.json）が見つかりませんでした。Takeout の zip を選んでいるか確かめてください。');
+
+      // メモ
+      const notes = [];
+      const noteDirs = new Set();
+      let done = 0;
+      await pool(jsons, 16, async (it) => {
+        try {
+          const text = await (await it.blob()).text();
+          const j = JSON.parse(text);
+          if (j && typeof j === 'object' && ('textContent' in j || 'listContent' in j) && ('userEditedTimestampUsec' in j || 'isTrashed' in j)) {
+            notes.push(toNote(j, it.path));
+            noteDirs.add(dirName(it.path));
+          }
+        } catch (e) {
+          // メモ以外の JSON や壊れたファイルは飛ばす
+        }
+        done++;
+        if (done % 200 === 0 || done === jsons.length) {
+          setProg(`メモを読み込んでいます ${nf.format(done)} / ${nf.format(jsons.length)}`, done / jsons.length);
+        }
+      });
+      if (!notes.length) throw new Error('Keep のメモが見つかりませんでした。');
+
+      // ID の重複をなくす
+      const used = new Set();
+      for (const n of notes) {
+        while (used.has(n.i)) n.i = hashId(n.i + '#');
+        used.add(n.i);
+      }
+
+      // ラベル
+      const labels = [];
+      const labelIdx = new Map();
+      for (const n of notes) {
+        if (!n._labels) continue;
+        n.g = n._labels.map((name) => {
+          if (!labelIdx.has(name)) { labelIdx.set(name, labels.length); labels.push(name); }
+          return labelIdx.get(name);
+        });
+        delete n._labels;
+      }
+
+      // 画像（JSON の拡張子と実際のファイルの拡張子が違うことがあるので、拡張子を除いた名前でも探す）
+      const imgByName = new Map();
+      const imgByStem = new Map();
+      for (const it of items) {
+        const ext = extOf(it.path);
+        if (!IMG_EXT[ext] || !noteDirs.has(dirName(it.path))) continue;
+        const b = baseName(it.path);
+        imgByName.set(b, it);
+        if (!imgByStem.has(stemOf(b))) imgByStem.set(stemOf(b), it);
+      }
+      const wanted = new Map(); // 保存名 → item
+      for (const n of notes) {
+        if (!n._att) continue;
+        const im = [];
+        for (const name of n._att) {
+          const it = imgByName.get(name) || imgByStem.get(stemOf(name));
+          if (!it) continue;
+          const key = baseName(it.path);
+          im.push(key);
+          wanted.set(key, it);
+        }
+        if (im.length && withImages) n.im = im;
+        delete n._att;
+      }
+
+      await clearAll();
+
+      let imgCount = 0;
+      if (withImages && wanted.size) {
+        const list = [...wanted];
+        let buf = [];
+        let bufBytes = 0;
+        done = 0;
+        const flush = async () => {
+          if (!buf.length) return;
+          const b = buf;
+          buf = [];
+          bufBytes = 0;
+          await imgPutMany(b);
+        };
+        // 書き込みはまとめて、展開は並列で
+        await pool(list, 4, async ([key, it]) => {
+          const type = IMG_EXT[extOf(key)] || '';
+          const blob = await it.blob(type);
+          // Safari で安定させるため ArrayBuffer で保存する
+          buf.push([key, { type, buf: await blob.arrayBuffer() }]);
+          bufBytes += blob.size;
+          imgCount++;
+          done++;
+          if (buf.length >= 30 || bufBytes > 20 * 1024 * 1024) await flush();
+          if (done % 10 === 0 || done === list.length) {
+            setProg(`画像を保存しています ${nf.format(done)} / ${nf.format(list.length)}`, done / list.length);
+          }
+        });
+        await flush();
+      }
+
+      setProg('保存しています…', 1);
+      const data = { labels, notes, importedAt: Date.now(), imgCount };
+      await kvSet('data', data);
+      prog.hidden = true;
+      start(data, true);
+    } catch (e) {
+      console.error(e);
+      prog.hidden = true;
+      err.textContent = `取り込めませんでした：${e.message || e}`;
+      err.hidden = false;
+    } finally {
+      document.body.classList.remove('busy');
+      $$('.import-buttons input, .import-buttons label, #btn-import-cancel').forEach((x) => x.removeAttribute('aria-disabled'));
+      $('#imp-zip').value = '';
+      $('#imp-dir').value = '';
+    }
+  }
+
+  // ---------- データの準備 ----------
+  const norm = (s) => s.normalize('NFKC').toLowerCase();
+
+  function prepare(data) {
+    S.data = data;
+    const { notes, labels } = data;
+    S.hay = notes.map((n) => {
+      let s = (n.t || '') + '\n' + (n.b || '');
+      if (n.l) s += '\n' + n.l.map((x) => x[0]).join('\n');
+      if (n.g) s += '\n' + n.g.map((g) => labels[g]).join('\n');
+      if (n.a) s += '\n' + n.a.map((x) => x[1]).join('\n');
+      return norm(s);
+    });
+    S.years = notes.map((n) => (n.cr ? new Date(n.cr * 1000).getFullYear() : 0));
+
+    // ラベルの選択肢（件数つき・名前順）
+    const counts = new Array(labels.length).fill(0);
+    let noLabel = 0;
+    for (const n of notes) {
+      if (n.g) n.g.forEach((g) => counts[g]++);
+      else noLabel++;
+    }
+    const opts = [`<option value="">すべてのラベル</option>`, `<option value="none">ラベルなし（${nf.format(noLabel)}）</option>`];
+    labels
+      .map((name, i) => ({ name, i }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'ja'))
+      .forEach(({ name, i }) => opts.push(`<option value="${i}">${esc(name)}（${nf.format(counts[i])}）</option>`));
+    el.fLabel.innerHTML = opts.join('');
+
+    const ys = [...new Set(S.years.filter(Boolean))].sort((a, b) => a - b);
+    el.fYearFrom.innerHTML = `<option value="">はじめ</option>` + ys.map((y) => `<option value="${y}">${y}年</option>`).join('');
+    el.fYearTo.innerHTML = `<option value="">いま</option>` + ys.map((y) => `<option value="${y}">${y}年</option>`).join('');
+  }
+
+  // ---------- 絞り込みとシャッフル ----------
+  function shuffle(a) {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function filterCount() {
+    const s = S.set;
+    let c = 0;
+    if (!s.states.normal || !s.states.archived || s.states.trashed) c++;
+    if (s.pinnedOnly) c++;
+    if (s.label !== '') c++;
+    if (s.yearFrom || s.yearTo) c++;
+    if (s.kind !== 'all') c++;
+    if (s.track && s.readMode !== 'all') c++;
+    return c;
+  }
+
+  function rebuild() {
+    const s = S.set;
+    const { notes } = S.data;
+    S.terms = norm(s.q).split(/\s+/).filter(Boolean);
+    const rawTerms = s.q.trim().split(/\s+/).filter(Boolean);
+    S.termRe = rawTerms.length
+      ? new RegExp('(' + rawTerms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi')
+      : null;
+    const yf = s.yearFrom ? +s.yearFrom : 0;
+    const yt = s.yearTo ? +s.yearTo : 9999;
+    const label = s.label;
+    const useRead = s.track && s.readMode !== 'all';
+
+    const unread = [];
+    const read = [];
+    for (let i = 0; i < notes.length; i++) {
+      const n = notes[i];
+      const f = n.f || 0;
+      if (f & 4) { if (!s.states.trashed) continue; }
+      else if (f & 2) { if (!s.states.archived) continue; }
+      else if (!s.states.normal) continue;
+      if (s.pinnedOnly && !(f & 1)) continue;
+      if (label === 'none') { if (n.g) continue; }
+      else if (label !== '' && !(n.g && n.g.includes(+label))) continue;
+      const y = S.years[i];
+      if (y < yf || y > yt) continue;
+      if (s.kind === 'text' && n.l) continue;
+      if (s.kind === 'list' && !n.l) continue;
+      if (s.kind === 'image' && !n.im) continue;
+      if (S.terms.length) {
+        const h = S.hay[i];
+        if (!S.terms.every((t) => h.includes(t))) continue;
+      }
+      if (useRead && S.read.has(n.i)) read.push(i);
+      else unread.push(i);
+    }
+    shuffle(unread);
+    if (useRead && s.readMode === 'unreadFirst') S.order = unread.concat(shuffle(read));
+    else if (useRead) S.order = unread;
+    else S.order = unread; // 既読で分けていないので全部ここに入っている
+    S.pos = 0;
+    renderAll();
+  }
+
+  // ---------- 表示 ----------
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  }
+  function hl(s) {
+    if (!S.termRe) return esc(s);
+    return s.split(S.termRe).map((part, k) => (k % 2 ? `<mark>${esc(part)}</mark>` : esc(part))).join('');
+  }
+  const URL_RE = /https?:\/\/[^\s<>"'（）「」『』【】、。]+/g;
+  function rich(text) {
+    let out = '';
+    let last = 0;
+    text.replace(URL_RE, (m, off) => {
+      out += hl(text.slice(last, off));
+      out += `<a href="${esc(m)}" target="_blank" rel="noopener">${hl(m)}</a>`;
+      last = off + m.length;
+      return m;
+    });
+    return out + hl(text.slice(last));
+  }
+  function fmtDate(sec) {
+    if (!sec) return '';
+    const d = new Date(sec * 1000);
+    return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+  }
+
+  function noteHTML(n, big) {
+    const parts = [];
+    if (n.im) {
+      const ims = big ? n.im : n.im.slice(0, 1);
+      parts.push(`<div class="note-imgs">${ims.map((k) => `<img data-img="${esc(k)}" alt="">`).join('')}</div>`);
+    }
+    if (n.t) parts.push(`<h2 class="note-title">${rich(n.t)}</h2>`);
+    if (n.b) parts.push(`<div class="note-body">${rich(n.b)}</div>`);
+    if (n.l) {
+      const open = n.l.filter((x) => !x[1]);
+      const done = n.l.filter((x) => x[1]);
+      const li = (x) => `<li class="${x[1] ? 'done' : ''}"><span class="box" aria-hidden="true">${x[1] ? '✓' : ''}</span><span>${rich(x[0])}</span></li>`;
+      parts.push(`<ul class="note-list">${open.map(li).join('')}</ul>`);
+      if (done.length) {
+        parts.push(`<p class="note-done-head">完了 ${done.length} 件</p><ul class="note-list">${done.map(li).join('')}</ul>`);
+      }
+    }
+    if (n.a) {
+      parts.push(`<div class="note-links">${n.a.map(([u, t]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t || u)}</a>`).join('')}</div>`);
+    }
+    if (!n.t && !n.b && !n.l && !n.im) parts.push(`<p class="note-blank">（空のメモ）</p>`);
+
+    const meta = [];
+    const f = n.f || 0;
+    if (f & 1) meta.push('<span class="tag tag-state">ピン留め</span>');
+    if (f & 2) meta.push('<span class="tag tag-state">アーカイブ</span>');
+    if (f & 4) meta.push('<span class="tag tag-state">ゴミ箱</span>');
+    if (n.g) n.g.forEach((g) => meta.push(`<span class="tag">${esc(S.data.labels[g])}</span>`));
+    let date = fmtDate(n.cr);
+    if (big && n.ed) date += `（編集 ${fmtDate(n.ed)}）`;
+    const readMark = S.set.track && !big && S.read.has(n.i) ? '<span class="read-dot" title="既読">既読</span>' : '';
+    parts.push(`<footer class="note-meta">${meta.join('')}<span class="note-date">${date}</span>${readMark}</footer>`);
+    if (big && S.set.track) {
+      const r = S.read.has(n.i);
+      parts.push(`<button type="button" class="btn btn-small note-read" data-act="toggle-read">${r ? '未読に戻す' : '既読にする'}</button>`);
+    }
+    return parts.join('');
+  }
+
+  // 画像（IndexedDB → object URL。開いている間は使い回す）
+  const imgUrls = new Map();
+  async function imgUrl(key) {
+    if (imgUrls.has(key)) return imgUrls.get(key);
+    const p = imgGet(key).then((v) => (v ? URL.createObjectURL(new Blob([v.buf], { type: v.type })) : ''));
+    imgUrls.set(key, p);
+    return p;
+  }
+  function hydrateImages(root) {
+    root.querySelectorAll('img[data-img]:not([src])').forEach(async (img) => {
+      const url = await imgUrl(img.dataset.img);
+      if (url) img.src = url;
+      else img.closest('.note-imgs') && img.remove();
+    });
+  }
+
+  function colorClass(n) {
+    return n.c ? ` c-${n.c.toLowerCase()}` : '';
+  }
+
+  function markRead(n) {
+    if (!S.set.track || S.read.has(n.i)) return;
+    S.read.add(n.i);
+    saveReadSoon();
+    renderStatus();
+  }
+
+  function renderCard() {
+    const total = S.order.length;
+    if (!total) return;
+    const idx = S.order[S.pos];
+    const n = S.data.notes[idx];
+    // 既読の印は表示してから付ける（「既読にする」ボタンの表示を正しくするため先に付ける）
+    markRead(n);
+    el.card.className = 'note note-big' + colorClass(n);
+    el.card.innerHTML = noteHTML(n, true);
+    hydrateImages(el.card);
+    el.pagerPos.textContent = `${nf.format(S.pos + 1)} / ${nf.format(total)}`;
+    $('#btn-prev').disabled = S.pos === 0;
+    $('#btn-next').disabled = S.pos >= total - 1;
+    window.scrollTo(0, 0);
+  }
+
+  const GRID_STEP = 60;
+  let readObserver = null;
+  const dwell = new Map();
+  function gridCardHTML(k) {
+    const n = S.data.notes[S.order[k]];
+    return `<article class="note${colorClass(n)}" data-k="${k}" tabindex="0">${noteHTML(n, false)}</article>`;
+  }
+  function gridAppend(upto) {
+    const end = Math.min(upto, S.order.length);
+    if (S.gridCount >= end) return;
+    const html = [];
+    for (let k = S.gridCount; k < end; k++) html.push(gridCardHTML(k));
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html.join('');
+    const nodes = [...tmp.children];
+    el.grid.append(...nodes);
+    nodes.forEach((node) => { hydrateImages(node); if (readObserver) readObserver.observe(node); });
+    S.gridCount = end;
+  }
+  function renderGrid() {
+    el.grid.innerHTML = '';
+    S.gridCount = 0;
+    dwell.forEach((t) => clearTimeout(t));
+    dwell.clear();
+    if (readObserver) readObserver.disconnect();
+    readObserver = S.set.track
+      ? new IntersectionObserver((ents) => {
+        // 1 秒以上、半分以上見えていたら既読
+        for (const e of ents) {
+          const k = +e.target.dataset.k;
+          if (e.isIntersecting) {
+            if (!dwell.has(k)) {
+              dwell.set(k, setTimeout(() => {
+                dwell.delete(k);
+                const n = S.data.notes[S.order[k]];
+                if (!S.read.has(n.i)) {
+                  markRead(n);
+                  const foot = e.target.querySelector('.note-meta');
+                  if (foot && !foot.querySelector('.read-dot')) foot.insertAdjacentHTML('beforeend', '<span class="read-dot">既読</span>');
+                }
+              }, 1000));
+            }
+          } else if (dwell.has(k)) {
+            clearTimeout(dwell.get(k));
+            dwell.delete(k);
+          }
+        }
+      }, { threshold: 0.5 })
+      : null;
+    gridAppend(Math.max(GRID_STEP, Math.ceil((S.pos + 1) / GRID_STEP) * GRID_STEP));
+  }
+
+  function renderStatus() {
+    const total = S.data.notes.length;
+    const shown = S.order.length;
+    let t = `${nf.format(shown)} 件`;
+    if (shown !== total) t += `（全 ${nf.format(total)} 件中）`;
+    if (S.set.track) {
+      let unread = 0;
+      for (const k of S.order) if (!S.read.has(S.data.notes[k].i)) unread++;
+      t += ` ・ 未読 ${nf.format(unread)} 件`;
+    }
+    el.status.textContent = t;
+    const fc = filterCount();
+    el.filterBadge.hidden = !fc;
+    el.filterBadge.textContent = fc;
+  }
+
+  function renderAll() {
+    const v = S.set.view;
+    const has = S.order.length > 0;
+    el.vCard.hidden = !(v === 'card' && has);
+    el.vGrid.hidden = !(v === 'grid' && has);
+    el.pager.hidden = !(v === 'card' && has);
+    el.empty.hidden = has;
+    document.body.classList.toggle('mode-card', v === 'card');
+    $$('.seg [data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
+    document.body.classList.toggle('track-off', !S.set.track);
+    renderStatus();
+    if (!has) return;
+    if (v === 'card') renderCard();
+    else renderGrid();
+  }
+
+  function go(delta) {
+    const np = Math.max(0, Math.min(S.order.length - 1, S.pos + delta));
+    if (np === S.pos) return;
+    S.pos = np;
+    renderCard();
+  }
+
+  function setView(v, focusPos) {
+    if (S.set.view === v) return;
+    S.set.view = v;
+    saveSettings();
+    renderAll();
+    if (v === 'grid' && focusPos) {
+      const node = el.grid.querySelector(`[data-k="${S.pos}"]`);
+      if (node) node.scrollIntoView({ block: 'center' });
+    }
+  }
+
+  // ---------- 絞り込みパネル ----------
+  function syncFilterUI() {
+    const s = S.set;
+    $$('[data-state]').forEach((c) => { c.checked = !!s.states[c.dataset.state]; });
+    el.fPinned.checked = s.pinnedOnly;
+    el.fLabel.value = s.label;
+    if (el.fLabel.value !== s.label) { s.label = ''; el.fLabel.value = ''; }
+    el.fYearFrom.value = s.yearFrom;
+    el.fYearTo.value = s.yearTo;
+    el.fKind.value = s.kind;
+    el.fRead.value = s.readMode;
+    el.optTrack.checked = s.track;
+    el.q.value = s.q;
+  }
+  function readFilterUI() {
+    const s = S.set;
+    $$('[data-state]').forEach((c) => { s.states[c.dataset.state] = c.checked; });
+    s.pinnedOnly = el.fPinned.checked;
+    s.label = el.fLabel.value;
+    s.yearFrom = el.fYearFrom.value;
+    s.yearTo = el.fYearTo.value;
+    if (s.yearFrom && s.yearTo && +s.yearFrom > +s.yearTo) {
+      [s.yearFrom, s.yearTo] = [s.yearTo, s.yearFrom];
+      el.fYearFrom.value = s.yearFrom;
+      el.fYearTo.value = s.yearTo;
+    }
+    s.kind = el.fKind.value;
+    s.readMode = el.fRead.value;
+    saveSettings();
+    rebuild();
+  }
+
+  // ---------- 画面の切り替え ----------
+  function showImport(canCancel) {
+    el.loading.hidden = true;
+    el.bar.hidden = true;
+    el.vCard.hidden = el.vGrid.hidden = el.pager.hidden = el.empty.hidden = true;
+    el.vImport.hidden = false;
+    $('#btn-import-cancel').hidden = !canCancel;
+    document.body.classList.add('mode-import');
+  }
+
+  function start(data, fresh) {
+    prepare(data);
+    el.loading.hidden = true;
+    el.vImport.hidden = true;
+    document.body.classList.remove('mode-import');
+    el.bar.hidden = false;
+    if (fresh) {
+      // 取り込み直したら、もう無いラベルなどの条件は外す
+      S.set.label = '';
+    }
+    syncFilterUI();
+    rebuild();
+  }
+
+  function updateMenuInfo() {
+    if (!S.data) return;
+    const d = new Date(S.data.importedAt);
+    $('#menu-data').textContent = `メモ ${nf.format(S.data.notes.length)} 件・画像 ${nf.format(S.data.imgCount || 0)} 枚（${d.toLocaleDateString('ja-JP')} に取り込み）`;
+    const ids = new Set(S.data.notes.map((n) => n.i));
+    let r = 0;
+    S.read.forEach((id) => { if (ids.has(id)) r++; });
+    $('#menu-read').textContent = `既読 ${nf.format(r)} 件 / ${nf.format(S.data.notes.length)} 件`;
+  }
+
+  // ---------- イベント ----------
+  function bind() {
+    $('#imp-zip').addEventListener('change', (e) => e.target.files.length && runImport([...e.target.files]));
+    $('#imp-dir').addEventListener('change', (e) => e.target.files.length && runImport([...e.target.files]));
+    $('#btn-import-cancel').addEventListener('click', () => start(S.data, false));
+
+    $('#btn-shuffle').addEventListener('click', rebuild);
+    $('#btn-prev').addEventListener('click', () => go(-1));
+    $('#btn-next').addEventListener('click', () => go(1));
+    $$('.seg [data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view, true)));
+
+    el.btnFilter.addEventListener('click', () => {
+      const open = el.filter.hidden;
+      el.filter.hidden = !open;
+      el.btnFilter.setAttribute('aria-expanded', String(open));
+    });
+    el.filter.addEventListener('change', readFilterUI);
+    $('#btn-filter-reset').addEventListener('click', () => {
+      const keep = { view: S.set.view, track: S.set.track, q: S.set.q };
+      S.set = { ...DEFAULTS, states: { ...DEFAULTS.states }, ...keep };
+      saveSettings();
+      syncFilterUI();
+      rebuild();
+    });
+
+    let qTimer = 0;
+    el.q.addEventListener('input', () => {
+      clearTimeout(qTimer);
+      qTimer = setTimeout(() => {
+        S.set.q = el.q.value;
+        saveSettings();
+        rebuild();
+      }, 300);
+    });
+    el.q.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') el.q.blur();
+      if (e.key === 'Escape') { el.q.value = ''; el.q.dispatchEvent(new Event('input')); el.q.blur(); }
+    });
+
+    // グリッド：タップでカード表示へ
+    el.grid.addEventListener('click', (e) => {
+      if (e.target.closest('a')) return;
+      const node = e.target.closest('[data-k]');
+      if (!node) return;
+      S.pos = +node.dataset.k;
+      setView('card');
+    });
+    el.grid.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.dataset.k) e.target.click();
+    });
+    new IntersectionObserver((ents) => {
+      if (ents.some((x) => x.isIntersecting) && S.set.view === 'grid') gridAppend(S.gridCount + GRID_STEP);
+    }, { rootMargin: '1200px' }).observe(el.sentinel);
+
+    // カード：既読の切り替え
+    el.card.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-act="toggle-read"]');
+      if (!b) return;
+      const n = S.data.notes[S.order[S.pos]];
+      if (S.read.has(n.i)) S.read.delete(n.i);
+      else S.read.add(n.i);
+      saveReadSoon();
+      b.textContent = S.read.has(n.i) ? '未読に戻す' : '既読にする';
+      renderStatus();
+    });
+
+    // カード：左右のスワイプ
+    let sx = 0, sy = 0, st = 0;
+    el.vCard.addEventListener('touchstart', (e) => {
+      const t = e.changedTouches[0];
+      sx = t.clientX; sy = t.clientY; st = Date.now();
+    }, { passive: true });
+    el.vCard.addEventListener('touchend', (e) => {
+      const t = e.changedTouches[0];
+      const dx = t.clientX - sx, dy = t.clientY - sy;
+      if (Date.now() - st < 800 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
+    }, { passive: true });
+
+    // キーボード
+    document.addEventListener('keydown', (e) => {
+      if (!S.data || !el.vImport.hidden || el.menu.open || isTyping() || e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key;
+      if (S.set.view === 'card' && (k === 'ArrowRight' || k === 'j' || (k === ' ' && !e.shiftKey))) { e.preventDefault(); go(1); }
+      else if (S.set.view === 'card' && (k === 'ArrowLeft' || k === 'k' || (k === ' ' && e.shiftKey))) { e.preventDefault(); go(-1); }
+      else if (k === 's' || k === 'S') rebuild();
+      else if (k === 'g' || k === 'G') setView(S.set.view === 'card' ? 'grid' : 'card', true);
+      else if (k === '/') { e.preventDefault(); el.q.focus(); }
+    });
+
+    // 設定
+    $('#btn-menu').addEventListener('click', () => { updateMenuInfo(); el.menu.showModal(); });
+    el.menu.addEventListener('click', (e) => { if (e.target === el.menu) el.menu.close(); });
+    el.optTrack.addEventListener('change', () => {
+      S.set.track = el.optTrack.checked;
+      saveSettings();
+      rebuild();
+    });
+    $('#btn-read-reset').addEventListener('click', () => {
+      if (!confirm('既読の記録をすべて消しますか？')) return;
+      S.read.clear();
+      localStorage.removeItem(LS_READ);
+      updateMenuInfo();
+      rebuild();
+    });
+    $('#btn-reimport').addEventListener('click', () => {
+      el.menu.close();
+      showImport(true);
+    });
+    $('#btn-delete').addEventListener('click', async () => {
+      if (!confirm('この端末に保存したメモと画像、既読の記録を削除しますか？（元の Keep には影響しません）')) return;
+      await clearAll();
+      localStorage.removeItem(LS_READ);
+      S.read.clear();
+      S.data = null;
+      el.menu.close();
+      showImport(false);
+    });
+  }
+
+  // ---------- 起動 ----------
+  async function boot() {
+    if (!/iPad|iPhone|Android|Mobile/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent))) {
+      document.body.classList.add('is-desktop');
+    }
+    bind();
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+    }
+    try {
+      const data = await kvGet('data');
+      if (data && data.notes && data.notes.length) start(data, false);
+      else showImport(false);
+    } catch (e) {
+      console.error(e);
+      showImport(false);
+      $('#imp-error').textContent = `保存領域を開けませんでした：${e.message || e}（プライベートブラウズでは使えません）`;
+      $('#imp-error').hidden = false;
+    }
+  }
+  boot();
+})();
