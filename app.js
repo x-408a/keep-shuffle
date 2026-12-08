@@ -3,7 +3,7 @@
   'use strict';
 
   // 直したら上げる（画面に表示して、新しい版に入れ替わったかを確かめられるようにする）
-  const VERSION = '3';
+  const VERSION = '5';
 
   // ---------- 保存（IndexedDB / localStorage） ----------
   const DB_NAME = 'keep-shuffle';
@@ -55,6 +55,20 @@
     await idb('img', 'readwrite', (s) => { s.clear(); });
   }
 
+  // テーマカラー（light: 明るい画面のとき / dark: ダークモードのとき / fg: ボタンの文字色。省略は白）
+  const THEMES = [
+    { id: 'yellow', name: 'Keep の黄色', light: '#f4b400', dark: '#fdd663', fg: '#202124' },
+    { id: 'brown', name: '茶色', light: '#b06000', dark: '#f0a63a' },
+    { id: 'navy', name: 'ネイビー', light: '#24406b', dark: '#8fb3e8' },
+    { id: 'blue', name: 'ブルー', light: '#1a73e8', dark: '#8ab4f8' },
+    { id: 'teal', name: '青緑', light: '#0f7c72', dark: '#5fd0c3' },
+    { id: 'green', name: 'グリーン', light: '#2e7d32', dark: '#81c995' },
+    { id: 'coral', name: 'コーラル', light: '#c9472f', dark: '#f28b74' },
+    { id: 'pink', name: 'ピンク', light: '#c2407a', dark: '#f28bb4' },
+    { id: 'purple', name: 'パープル', light: '#6b4fbb', dark: '#b39cf0' },
+    { id: 'charcoal', name: 'チャコール', light: '#3c4043', dark: '#e8eaed' },
+  ];
+
   const LS_SETTINGS = 'ks-settings';
   const LS_READ = 'ks-read';
   const DEFAULTS = {
@@ -63,7 +77,10 @@
     readMode: 'all',
     states: { normal: true, archived: true, trashed: false },
     pinnedOnly: false,
-    label: '',
+    labels: [], // 選んだラベルの名前
+    noLabel: false, // 「ラベルなし」を選んだか
+    labelMode: 'any', // any: いずれか / all: すべて
+    theme: 'yellow',
     yearFrom: '',
     yearTo: '',
     kind: 'all',
@@ -114,7 +131,7 @@
     status: $('#status'), vImport: $('#view-import'), vCard: $('#view-card'), vGrid: $('#view-grid'),
     card: $('#card'), grid: $('#grid'), sentinel: $('#sentinel'), empty: $('#empty'), loading: $('#loading'),
     pager: $('#pager'), pagerPos: $('#pager-pos'), menu: $('#menu'),
-    fLabel: $('#f-label'), fYearFrom: $('#f-year-from'), fYearTo: $('#f-year-to'), fKind: $('#f-kind'),
+    fLabels: $('#f-labels'), fLabelMode: $('#f-label-mode'), optTheme: $('#opt-theme'), fYearFrom: $('#f-year-from'), fYearTo: $('#f-year-to'), fKind: $('#f-kind'),
     fRead: $('#f-read'), fPinned: $('#f-pinned'), optTrack: $('#opt-track'),
   };
 
@@ -387,12 +404,12 @@
       if (n.g) n.g.forEach((g) => counts[g]++);
       else noLabel++;
     }
-    const opts = [`<option value="">すべてのラベル</option>`, `<option value="none">ラベルなし（${nf.format(noLabel)}）</option>`];
-    labels
+    const chips = labels
       .map((name, i) => ({ name, i }))
       .sort((a, b) => a.name.localeCompare(b.name, 'ja'))
-      .forEach(({ name, i }) => opts.push(`<option value="${i}">${esc(name)}（${nf.format(counts[i])}）</option>`));
-    el.fLabel.innerHTML = opts.join('');
+      .map(({ name, i }) => `<button type="button" class="chip" data-label="${esc(name)}" aria-pressed="false">${esc(name)}<small>${nf.format(counts[i])}</small></button>`);
+    chips.push(`<button type="button" class="chip" data-nolabel aria-pressed="false">ラベルなし<small>${nf.format(noLabel)}</small></button>`);
+    el.fLabels.innerHTML = chips.join('');
 
     const ys = [...new Set(S.years.filter(Boolean))].sort((a, b) => a - b);
     el.fYearFrom.innerHTML = `<option value="">はじめ</option>` + ys.map((y) => `<option value="${y}">${y}年</option>`).join('');
@@ -413,7 +430,7 @@
     let c = 0;
     if (!s.states.normal || !s.states.archived || s.states.trashed) c++;
     if (s.pinnedOnly) c++;
-    if (s.label !== '') c++;
+    if (s.labels.length || s.noLabel) c++;
     if (s.yearFrom || s.yearTo) c++;
     if (s.kind !== 'all') c++;
     if (s.track && s.readMode !== 'all') c++;
@@ -430,7 +447,10 @@
       : null;
     const yf = s.yearFrom ? +s.yearFrom : 0;
     const yt = s.yearTo ? +s.yearTo : 9999;
-    const label = s.label;
+    // ラベル：名前から番号にする（取り込み直してもラベルの選択が残るよう、設定には名前で持つ）
+    const selIdx = s.labels.map((name) => S.data.labels.indexOf(name)).filter((x) => x >= 0);
+    const useLabel = selIdx.length > 0 || s.noLabel;
+    const labelAll = s.labelMode === 'all';
     const useRead = s.track && s.readMode !== 'all';
 
     const unread = [];
@@ -442,8 +462,17 @@
       else if (f & 2) { if (!s.states.archived) continue; }
       else if (!s.states.normal) continue;
       if (s.pinnedOnly && !(f & 1)) continue;
-      if (label === 'none') { if (n.g) continue; }
-      else if (label !== '' && !(n.g && n.g.includes(+label))) continue;
+      if (useLabel) {
+        const g = n.g;
+        if (labelAll) {
+          // 選んだラベルがすべて付いている（「ラベルなし」も選んだときは、ラベルなしのメモだけ）
+          if (s.noLabel && g) continue;
+          if (selIdx.length && !(g && selIdx.every((x) => g.includes(x)))) continue;
+        } else if (!((s.noLabel && !g) || (g && selIdx.some((x) => g.includes(x))))) {
+          // 選んだラベルのどれかが付いている
+          continue;
+        }
+      }
       const y = S.years[i];
       if (y < yf || y > yt) continue;
       if (s.kind === 'text' && n.l) continue;
@@ -679,8 +708,12 @@
     const s = S.set;
     $$('[data-state]').forEach((c) => { c.checked = !!s.states[c.dataset.state]; });
     el.fPinned.checked = s.pinnedOnly;
-    el.fLabel.value = s.label;
-    if (el.fLabel.value !== s.label) { s.label = ''; el.fLabel.value = ''; }
+    s.labels = s.labels.filter((name) => S.data.labels.includes(name)); // もう無いラベルは外す
+    $$('#f-labels .chip').forEach((c) => {
+      const on = c.hasAttribute('data-nolabel') ? s.noLabel : s.labels.includes(c.dataset.label);
+      c.setAttribute('aria-pressed', String(on));
+    });
+    $$('#f-label-mode [data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === s.labelMode)));
     el.fYearFrom.value = s.yearFrom;
     el.fYearTo.value = s.yearTo;
     el.fKind.value = s.kind;
@@ -692,7 +725,10 @@
     const s = S.set;
     $$('[data-state]').forEach((c) => { s.states[c.dataset.state] = c.checked; });
     s.pinnedOnly = el.fPinned.checked;
-    s.label = el.fLabel.value;
+    s.labels = $$('#f-labels .chip[data-label][aria-pressed="true"]').map((c) => c.dataset.label);
+    s.noLabel = !!$('#f-labels .chip[data-nolabel][aria-pressed="true"]');
+    const mode = $('#f-label-mode [aria-pressed="true"]');
+    s.labelMode = mode ? mode.dataset.mode : 'any';
     s.yearFrom = el.fYearFrom.value;
     s.yearTo = el.fYearTo.value;
     if (s.yearFrom && s.yearTo && +s.yearFrom > +s.yearTo) {
@@ -704,6 +740,20 @@
     s.readMode = el.fRead.value;
     saveSettings();
     rebuild();
+  }
+
+  // ---------- テーマカラー ----------
+  function applyTheme() {
+    const t = THEMES.find((x) => x.id === S.set.theme) || THEMES[0];
+    const root = document.documentElement.style;
+    root.setProperty('--t-light', t.light);
+    root.setProperty('--t-dark', t.dark);
+    root.setProperty('--t-fg', t.fg || '#ffffff');
+    $$('#opt-theme [data-theme]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.theme === t.id)));
+    $('#opt-theme-name').textContent = t.name;
+  }
+  function renderThemeOptions() {
+    el.optTheme.innerHTML = THEMES.map((t) => `<button type="button" class="swatch" data-theme="${t.id}" style="--sw-l:${t.light};--sw-d:${t.dark}" aria-label="${t.name}" title="${t.name}" aria-pressed="false"></button>`).join('');
   }
 
   // ---------- 画面の切り替え ----------
@@ -722,10 +772,6 @@
     el.vImport.hidden = true;
     document.body.classList.remove('mode-import');
     el.bar.hidden = false;
-    if (fresh) {
-      // 取り込み直したら、もう無いラベルなどの条件は外す
-      S.set.label = '';
-    }
     syncFilterUI();
     rebuild();
   }
@@ -757,8 +803,27 @@
       el.btnFilter.setAttribute('aria-expanded', String(open));
     });
     el.filter.addEventListener('change', readFilterUI);
+    el.fLabels.addEventListener('click', (e) => {
+      const c = e.target.closest('.chip');
+      if (!c) return;
+      c.setAttribute('aria-pressed', String(c.getAttribute('aria-pressed') !== 'true'));
+      readFilterUI();
+    });
+    el.fLabelMode.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-mode]');
+      if (!b) return;
+      $$('#f-label-mode [data-mode]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      readFilterUI();
+    });
+    el.optTheme.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-theme]');
+      if (!b) return;
+      S.set.theme = b.dataset.theme;
+      saveSettings();
+      applyTheme();
+    });
     $('#btn-filter-reset').addEventListener('click', () => {
-      const keep = { view: S.set.view, track: S.set.track, q: S.set.q };
+      const keep = { view: S.set.view, track: S.set.track, q: S.set.q, theme: S.set.theme };
       S.set = { ...DEFAULTS, states: { ...DEFAULTS.states }, ...keep };
       saveSettings();
       syncFilterUI();
@@ -862,6 +927,8 @@
   // ---------- 起動 ----------
   async function boot() {
     $$('.version').forEach((x) => { x.textContent = `バージョン ${VERSION}`; });
+    renderThemeOptions();
+    applyTheme();
     if (!/iPad|iPhone|Android|Mobile/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent))) {
       document.body.classList.add('is-desktop');
     }

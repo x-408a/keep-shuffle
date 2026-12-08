@@ -43,10 +43,6 @@
       <label class="chk"><input type="checkbox" id="f-pinned"> ピン留めのみ</label>
     </fieldset>
     <fieldset>
-      <legend>ラベル</legend>
-      <select id="f-label"></select>
-    </fieldset>
-    <fieldset>
       <legend>作成した年</legend>
       <select id="f-year-from"></select>
       <span class="sep">〜</span>
@@ -68,6 +64,17 @@
         <option value="unreadFirst">未読を先に</option>
         <option value="unread">未読のみ</option>
       </select>
+    </fieldset>
+    <fieldset class="f-labels">
+      <legend>ラベル（複数選べます）</legend>
+      <div class="f-labels-head">
+        <span class="f-note">複数選んだとき：</span>
+        <div class="seg seg-small" id="f-label-mode" role="group" aria-label="複数選んだとき">
+          <button type="button" data-mode="any">いずれかが付いている</button>
+          <button type="button" data-mode="all">すべて付いている</button>
+        </div>
+      </div>
+      <div class="chips" id="f-labels"></div>
     </fieldset>
     <div class="filter-foot">
       <button type="button" class="btn" id="btn-filter-reset">条件をクリア</button>
@@ -149,6 +156,10 @@
     </label>
     <p class="menu-info" id="menu-read"></p>
     <button type="button" class="btn" id="btn-read-reset">既読をすべてリセット</button>
+
+    <hr>
+    <p class="menu-title">テーマカラー：<span id="opt-theme-name"></span></p>
+    <div class="swatches" id="opt-theme" role="group" aria-label="テーマカラー"></div>
 
     <hr>
     <p class="menu-info" id="menu-data"></p>
