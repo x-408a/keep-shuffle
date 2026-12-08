@@ -3,7 +3,7 @@
   'use strict';
 
   // 直したら上げる（画面に表示して、新しい版に入れ替わったかを確かめられるようにする）
-  const VERSION = '16';
+  const VERSION = '17';
 
   // ---------- 保存（IndexedDB / localStorage） ----------
   const DB_NAME = 'keep-shuffle';
@@ -656,9 +656,15 @@
     return hueOf.get(name) || 0;
   }
 
+  /** タイムラインのアイコンの文字：先頭の「_」や空白を飛ばした最初の 1 文字（英字は大文字に） */
+  function avatarChar(name) {
+    return [...(name.replace(/^[_\s]+/, '') || 'メ')][0].toUpperCase();
+  }
+
   /** タイムライン（SNS の投稿のような 1 列）の 1 件 */
   function postHTML(n, k) {
-    const label = n.g && n.g.length ? S.data.labels[n.g[0]] : '';
+    // 名前・アイコンに使うラベル：「_」や空白だけのラベル（「__」など）は飛ばして、次のラベルを使う
+    const label = (n.g || []).map((g) => S.data.labels[g]).find((l) => l && l.replace(/^[_\s]+/, '')) || '';
     const name = label || 'メモ';
     const f = n.f || 0;
     const state = [f & 1 ? 'ピン留め' : '', f & 2 ? 'アーカイブ' : '', f & 4 ? 'ゴミ箱' : ''].filter(Boolean)
@@ -680,7 +686,7 @@
     const edited = n.ed && n.ed !== n.cr ? `<span>編集 ${fmtDate(n.ed)}</span>` : '';
     const readMark = S.set.track && S.read.has(n.i) ? '<span class="read-dot" title="既読">既読</span>' : '';
     return `<article class="post" data-k="${k}" tabindex="0">
-      <div class="post-avatar${label ? ' av-' + labelHue(label) : ''}" aria-hidden="true">${esc([...name][0])}</div>
+      <div class="post-avatar${label ? ' av-' + labelHue(label) : ''}" aria-hidden="true">${esc(avatarChar(name))}</div>
       <div class="post-main">
         <header class="post-head"><b class="post-name">${esc(name)}</b><span class="post-date">${fmtDate(n.cr)}</span>${state}</header>
         ${parts.join('')}

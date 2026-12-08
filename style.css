@@ -96,17 +96,19 @@ select {
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }
-.bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; max-width: 1400px; margin: 0 auto; }
+/* ヘッダーの段は grid で組む。Safari では検索欄（input）が自分の幅を持っていて、flex だと縮まずにはみ出すため、
+   検索の列は minmax(0, 1fr)（残りの幅まで）に決め打ちする */
+.bar-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 10px; max-width: 1400px; margin: 0 auto; }
 .logo { margin: 0; flex: 0 0 auto; line-height: 0; }
 .logo img { display: block; width: 40px; height: 40px; border-radius: 11px; box-shadow: 0 2px 6px rgba(0, 0, 0, .18); }
-.search { flex: 1 1 160px; min-width: 0; }
+.search { min-width: 0; }
 .search input {
-  width: 100%; min-height: 44px; padding: 0 16px;
+  display: block; width: 100%; min-width: 0; max-width: 100%; min-height: 44px; padding: 0 16px;
   border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
   font-size: 16px; /* iOS で拡大されないよう 16px 以上 */
 }
 /* 操作の段：検索の下に 1 段で並べ、タップしやすいよう横いっぱいに広げる */
-.bar-actions { display: flex; flex: 1 1 100%; align-items: center; gap: 8px; min-width: 0; }
+.bar-actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .bar-actions .btn-wide { flex: 1 1 0; width: auto; min-width: 48px; max-width: 120px; min-height: 48px; }
 .bar-actions .seg-view { flex: 2 1 0; min-width: 0; }
 .bar-actions .seg-view button { min-width: 0; min-height: 42px; padding: 0; }
@@ -117,12 +119,14 @@ select {
 .btn-icon .badge { margin-left: 6px; }
 /* 絞り込みの数字が出ているときは、ボタンの左右にゆとりを持たせる（数字のぶん幅も広げる） */
 .bar-actions #btn-filter:has(.badge:not([hidden])) { padding: 0 18px; min-width: max-content; }
-@media (min-width: 1100px) { .bar-actions #btn-filter:has(.badge:not([hidden])) { flex: 0 0 auto; } }
+@media (min-width: 1100px) { .bar-actions #btn-filter:has(.badge:not([hidden])) { flex: none; width: auto; } }
 /* 広い画面では、検索と同じ段に並べる */
 @media (min-width: 1100px) {
-  .bar-actions { flex: 0 1 auto; }
-  .bar-actions .btn-wide { flex: 0 0 64px; }
-  .bar-actions .seg-view { flex: 0 0 200px; }
+  .bar-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .bar-actions { grid-column: auto; }
+  /* 幅は flex-basis ではなく width で決める（WebKit は flex-basis を自然な幅の計算に使わず、右の列が狭くなってはみ出すため） */
+  .bar-actions .btn-wide { flex: none; width: 64px; }
+  .bar-actions .seg-view { flex: none; width: 200px; }
 }
 .f-sort { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .status { max-width: 1400px; margin: 4px auto 0; font-size: 13px; color: var(--sub); }
@@ -517,8 +521,8 @@ body { transition: background-color .3s, color .3s; }
 .post-imgs:not(.n1) img { aspect-ratio: 4 / 3; }
 .post-imgs.n3 img:first-child { grid-row: span 2; aspect-ratio: auto; }
 .post-tags { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 6px; font-size: 14px; }
-.post-tag { color: var(--accent); font-weight: 600; }
-:root[data-scheme="dark"] .post-tag { color: color-mix(in srgb, var(--accent) 60%, #fff); }
+/* 末尾のラベルは目立たせない（色を付けず、ふつうの太さ） */
+.post-tag { color: var(--sub); }
 .post-foot { margin-top: 4px; min-height: 0; }
 .post-foot:empty { display: none; }
 @media (max-width: 680px) {
