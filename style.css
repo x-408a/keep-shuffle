@@ -217,6 +217,8 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 .grid .note-body { display: -webkit-box; -webkit-line-clamp: 12; -webkit-box-orient: vertical; overflow: hidden; }
 .grid .note-list { max-height: 260px; overflow: hidden; }
 .sentinel { height: 1px; }
+/* 上にメモを足したときのスクロールのずらしは JS でする（ブラウザの自動のずらしと二重にならないよう止める。Safari には元からない） */
+html, body { overflow-anchor: none; }
 
 .empty, .loading { text-align: center; color: var(--sub); margin-top: 20vh; }
 

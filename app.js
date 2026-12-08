@@ -3,7 +3,7 @@
   'use strict';
 
   // 直したら上げる（画面に表示して、新しい版に入れ替わったかを確かめられるようにする）
-  const VERSION = '22';
+  const VERSION = '23';
 
   // ---------- 保存（IndexedDB / localStorage） ----------
   const DB_NAME = 'keep-shuffle';
@@ -88,7 +88,7 @@
     scheme: 'auto', // auto（端末に合わせる）/ light / dark
     yearFrom: '',
     yearTo: '',
-    tlUntil: 0, // タイムラインを始める時点（作成日時の秒）。yearTo と同じ年のときだけ効く
+    tlAt: 0, // タイムラインを見せ始める時点（作成日時の秒）。ここから古い方へも新しい方へもスクロールできる
     kind: 'all',
     q: '',
   };
@@ -101,6 +101,7 @@
       if (out.sort === 'edOld') out.sort = 'crOld'; // 更新日順はやめたので、向きだけ引き継ぐ
       if (!SORTS.includes(out.sort)) out.sort = DEFAULTS.sort;
       if (!VIEWS.includes(out.view)) out.view = DEFAULTS.view;
+      delete out.tlUntil; // 前の版の「ここより新しいメモは出さない」時点。いまは tlAt（見せ始める位置）
       return out;
     } catch (e) {
       return { ...DEFAULTS };
@@ -141,7 +142,7 @@
   const el = {
     bar: $('#bar'), q: $('#q'), filter: $('#filter'), btnFilter: $('#btn-filter'), filterBadge: $('#filter-badge'),
     status: $('#status'), vImport: $('#view-import'), vCard: $('#view-card'), vGrid: $('#view-grid'),
-    card: $('#card'), grid: $('#grid'), sentinel: $('#sentinel'), empty: $('#empty'), loading: $('#loading'),
+    card: $('#card'), grid: $('#grid'), sentinel: $('#sentinel'), sentinelTop: $('#sentinel-top'), empty: $('#empty'), loading: $('#loading'),
     pager: $('#pager'), pagerPos: $('#pager-pos'), menu: $('#menu'),
     fLabels: $('#f-labels'), fLabelMode: $('#f-label-mode'), optTheme: $('#opt-theme'), fYearFrom: $('#f-year-from'), fYearTo: $('#f-year-to'), fKind: $('#f-kind'),
     fRead: $('#f-read'), fPinned: $('#f-pinned'), optTrack: $('#opt-track'),
@@ -469,7 +470,6 @@
       : null;
     const yf = s.yearFrom ? +s.yearFrom : 0;
     const yt = s.yearTo ? +s.yearTo : 9999;
-    const until = activeUntil();
     // ラベル：名前から番号にする（取り込み直してもラベルの選択が残るよう、設定には名前で持つ）
     const selIdx = s.labels.map((name) => S.data.labels.indexOf(name)).filter((x) => x >= 0);
     const useLabel = selIdx.length > 0 || s.noLabel;
@@ -501,7 +501,6 @@
       }
       const y = S.years[i];
       if (y < yf || y > yt) continue;
-      if (until && (n.cr || 0) > until) continue;
       if (s.kind === 'text' && n.l) continue;
       if (s.kind === 'list' && !n.l) continue;
       if (s.kind === 'image' && !n.im) continue;
@@ -519,7 +518,22 @@
     else if (useRead) S.order = unread;
     else S.order = unread; // 既読で分けていないので全部ここに入っている
     S.pos = 0;
+    S.tlStart = tlStartIndex();
     renderAll();
+  }
+  /**
+   * タイムラインで最初に見せる位置：見せ始める時点（tlAt）にいちばん近いメモ。
+   * そこより新しいメモも並びには入れておき、上へスクロールすると出てくる
+   */
+  function tlStartIndex() {
+    const at = S.set.tlAt;
+    if (!at || S.set.shuffle || !S.order.length) return 0;
+    const newFirst = S.set.sort !== 'crOld';
+    const k = S.order.findIndex((i) => {
+      const cr = S.data.notes[i].cr || 0;
+      return newFirst ? cr <= at : cr >= at;
+    });
+    return k < 0 ? S.order.length - 1 : k;
   }
 
   // ---------- 表示 ----------
@@ -732,7 +746,11 @@
   }
   function renderGrid() {
     el.grid.innerHTML = '';
-    S.gridCount = 0;
+    const tl = S.set.view === 'tl';
+    // タイムラインは見せ始める位置から描き、上（新しい方）はスクロールで足す
+    S.gridStart = tl ? S.tlStart || 0 : 0;
+    S.gridCount = S.gridStart;
+    prependGen++;
     dwell.forEach((t) => clearTimeout(t));
     dwell.clear();
     if (readObserver) readObserver.disconnect();
@@ -761,7 +779,57 @@
         }
       }, { threshold: 0.5 })
       : null;
-    gridAppend(Math.max(GRID_STEP, Math.ceil((S.pos + 1) / GRID_STEP) * GRID_STEP));
+    if (tl) {
+      gridAppend(S.gridStart + GRID_STEP);
+      window.scrollTo(0, 0);
+      checkTop();
+    } else {
+      gridAppend(Math.max(GRID_STEP, Math.ceil((S.pos + 1) / GRID_STEP) * GRID_STEP));
+    }
+  }
+
+  const TOP_MARGIN = 1600; // 上の端からこの距離まで近づいたら、上に足しておく
+  let prepending = false;
+  let prependGen = 0; // 描き直すたびに増やす（待っている間に描き直されたら、足すのをやめる）
+  /**
+   * タイムラインの上（新しい方）に足す。
+   * 画像を読み終えて高さが決まってから入れ、入れた分だけスクロールをずらして、見ている場所を動かさない
+   * （あとから画像が読み込まれると、上が伸びて見ている場所が跳ねるため）
+   */
+  async function gridPrepend() {
+    if (prepending || !(S.gridStart > 0) || S.set.view !== 'tl') return;
+    prepending = true;
+    const gen = prependGen;
+    const start = Math.max(0, S.gridStart - GRID_STEP);
+    const html = [];
+    for (let k = start; k < S.gridStart; k++) html.push(gridCardHTML(k));
+    const tmp = document.createElement('div');
+    tmp.innerHTML = html.join('');
+    await Promise.all([...tmp.querySelectorAll('img[data-img]')].map(async (img) => {
+      const url = await imgUrl(img.dataset.img);
+      if (!url) { img.remove(); return; }
+      img.src = url;
+      await img.decode().catch(() => {});
+    }));
+    prepending = false;
+    if (gen !== prependGen) return;
+    const nodes = [...tmp.children];
+    const first = el.grid.firstElementChild;
+    const before = first ? first.offsetTop : 0;
+    el.grid.prepend(...nodes);
+    if (first) window.scrollBy(0, first.offsetTop - before);
+    nodes.forEach((node) => {
+      node.style.animation = 'none'; // 画面の外に入るので、出てくる動きはいらない
+      if (readObserver) readObserver.observe(node);
+    });
+    S.gridStart = start;
+    checkTop();
+  }
+  /** 上の端がまだ近ければ、続けて足す（IntersectionObserver は出入りのときしか知らせないため） */
+  function checkTop() {
+    if (S.gridStart > 0 && S.set.view === 'tl' && el.sentinelTop.getBoundingClientRect().bottom > -TOP_MARGIN) {
+      requestAnimationFrame(gridPrepend);
+    }
   }
 
   function renderStatus() {
@@ -816,8 +884,9 @@
     afterPaint(v === 'tl' ? rebuild : applyView);
   }
   /**
-   * タイムラインの始め方：開くたびに違う時期から読めるよう、始める時点をランダムに選ぶ。
-   * 年をランダムに選び、その年のメモを 1 件ランダムに選んで、その作成日時から新しい順にさかのぼる
+   * タイムラインの始め方：開くたびに違う時期から読めるよう、見せ始める時点をランダムに選ぶ。
+   * 年をランダムに選び、その年のメモを 1 件ランダムに選んで、そこから見せる（新しい順）。
+   * 年で絞り込みはしないので、下へは古い方、上へは新しい方へ、どちらにもスクロールしていける
    * （日付をランダムに選ぶと、メモのない時期に当たって空になることがあるため、メモから選ぶ）
    */
   function startTimeline() {
@@ -828,18 +897,12 @@
       const inYear = [];
       for (let i = 0; i < notes.length; i++) if (S.years[i] === y) inYear.push(i);
       S.set.yearFrom = '';
-      S.set.yearTo = String(y);
-      S.set.tlUntil = notes[inYear[Math.floor(Math.random() * inYear.length)]].cr || 0;
+      S.set.yearTo = '';
+      S.set.tlAt = notes[inYear[Math.floor(Math.random() * inYear.length)]].cr || 0;
     }
     S.set.shuffle = false;
     S.set.sort = 'crNew';
     syncFilterUI();
-  }
-  /** 始める時点が効いているか（「いま」の年を変えたり条件をクリアしたりしたら外れる） */
-  function activeUntil() {
-    const s = S.set;
-    if (!s.tlUntil || !s.yearTo) return 0;
-    return new Date(s.tlUntil * 1000).getFullYear() === +s.yearTo ? s.tlUntil : 0;
   }
   let viewFocus = false;
   function applyView() {
@@ -1109,6 +1172,10 @@
     new IntersectionObserver((ents) => {
       if (ents.some((x) => x.isIntersecting) && S.set.view !== 'card') gridAppend(S.gridCount + GRID_STEP);
     }, { rootMargin: '1200px' }).observe(el.sentinel);
+    // タイムライン：上の端に近づいたら、新しい方のメモを上に足す
+    new IntersectionObserver((ents) => {
+      if (ents.some((x) => x.isIntersecting)) gridPrepend();
+    }, { rootMargin: `${TOP_MARGIN}px 0px` }).observe(el.sentinelTop);
 
     // カード：既読の切り替え
     el.card.addEventListener('click', (e) => {
