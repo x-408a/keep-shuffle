@@ -3,7 +3,7 @@
   'use strict';
 
   // 直したら上げる（画面に表示して、新しい版に入れ替わったかを確かめられるようにする）
-  const VERSION = '21';
+  const VERSION = '22';
 
   // ---------- 保存（IndexedDB / localStorage） ----------
   const DB_NAME = 'keep-shuffle';
@@ -542,6 +542,13 @@
     });
     return out + hl(text.slice(last));
   }
+  /**
+   * 既読の印。まだ読んでいないメモにも、見えない印（is-off）を最初から置いておく。
+   * あとから差し込むと、高さが変わったり折り返したりしてレイアウトがずれるため
+   */
+  function readDotHTML(n) {
+    return `<span class="read-dot${S.read.has(n.i) ? '' : ' is-off'}" title="既読">既読</span>`;
+  }
   function fmtDate(sec) {
     if (!sec) return '';
     const d = new Date(sec * 1000);
@@ -578,7 +585,7 @@
     if (n.g) n.g.forEach((g) => meta.push(`<span class="tag">${esc(S.data.labels[g])}</span>`));
     let date = fmtDate(n.cr);
     if (big && n.ed) date += `（編集 ${fmtDate(n.ed)}）`;
-    const readMark = S.set.track && !big && S.read.has(n.i) ? '<span class="read-dot" title="既読">既読</span>' : '';
+    const readMark = S.set.track && !big ? readDotHTML(n) : '';
     parts.push(`<footer class="note-meta">${meta.join('')}<span class="note-date">${date}</span>${readMark}</footer>`);
     if (big && S.set.track) {
       const r = S.read.has(n.i);
@@ -696,7 +703,7 @@
     if (!n.t && !n.b && !n.l && !n.im) parts.push('<p class="note-blank">（空のメモ）</p>');
     const tags = n.g ? n.g.map((g) => `<span class="post-tag">#${esc(S.data.labels[g])}</span>`).join('') : '';
     const edited = n.ed && n.ed !== n.cr ? `<span>編集 ${fmtDate(n.ed)}</span>` : '';
-    const readMark = S.set.track && S.read.has(n.i) ? '<span class="read-dot" title="既読">既読</span>' : '';
+    const readMark = S.set.track ? readDotHTML(n) : '';
     return `<article class="post" data-k="${k}" tabindex="0">
       ${avatarHTML(label, name)}
       <div class="post-main">
@@ -741,8 +748,9 @@
                 const n = S.data.notes[S.order[k]];
                 if (!S.read.has(n.i)) {
                   markRead(n);
-                  const foot = e.target.querySelector('.note-meta');
-                  if (foot && !foot.querySelector('.read-dot')) foot.insertAdjacentHTML('beforeend', '<span class="read-dot">既読</span>');
+                  // 印はもう置いてあるので、見えるようにするだけ（場所は変わらず、ずれない）
+                  const dot = e.target.querySelector('.read-dot');
+                  if (dot) dot.classList.remove('is-off');
                 }
               }, 1000));
             }

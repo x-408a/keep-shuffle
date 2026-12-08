@@ -464,7 +464,9 @@ body { transition: background-color .3s, color .3s; }
 }
 .menu[open] { animation: ks-pop .22s var(--ease); }
 .menu[open]::backdrop { animation: ks-fade .22s ease; }
-.read-dot { animation: ks-fade .4s ease; }
+/* 既読の印：場所は最初から取っておき、見え方だけを切り替える（レイアウトをずらさない） */
+.read-dot { transition: opacity .4s ease; }
+.read-dot.is-off { opacity: 0; }
 .empty, .import-box { animation: ks-fade .3s ease; }
 .note-imgs img { transition: opacity .3s; }
 .note-imgs img:not([src]) { opacity: 0; }
