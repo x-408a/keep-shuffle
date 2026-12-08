@@ -3,7 +3,7 @@
   'use strict';
 
   // 直したら上げる（画面に表示して、新しい版に入れ替わったかを確かめられるようにする）
-  const VERSION = '13';
+  const VERSION = '14';
 
   // ---------- 保存（IndexedDB / localStorage） ----------
   const DB_NAME = 'keep-shuffle';
@@ -408,6 +408,12 @@
       return norm(s);
     });
     S.years = notes.map((n) => (n.cr ? new Date(n.cr * 1000).getFullYear() : 0));
+    // 作成日の順は、取り込んだときに一度だけ並べておく（切り替えのたびに 2 万件を並べ直さない）
+    // 同じ日時なら取り込んだ順
+    S.byCr = {
+      crOld: notes.map((_, i) => i).sort((a, b) => (notes[a].cr || 0) - (notes[b].cr || 0) || a - b),
+      crNew: notes.map((_, i) => i).sort((a, b) => (notes[b].cr || 0) - (notes[a].cr || 0) || a - b),
+    };
 
     // ラベルの選択肢（件数つき・名前順）
     const counts = new Array(labels.length).fill(0);
@@ -467,7 +473,10 @@
 
     const unread = [];
     const read = [];
-    for (let i = 0; i < notes.length; i++) {
+    // 日付順のときは、並べておいた順に見ていく（絞り込んだ結果がそのまま日付順になる）
+    const by = s.shuffle ? null : S.byCr[s.sort] || S.byCr.crNew;
+    for (let j = 0; j < notes.length; j++) {
+      const i = by ? by[j] : j;
       const n = notes[i];
       const f = n.f || 0;
       if (f & 4) { if (!s.states.trashed) continue; }
@@ -497,13 +506,8 @@
       if (useRead && S.read.has(n.i)) read.push(i);
       else unread.push(i);
     }
-    // 並び順：シャッフルか、作成日の順（同じ日時なら取り込んだ順）
-    const CMP = {
-      crNew: (a, b) => (notes[b].cr || 0) - (notes[a].cr || 0) || a - b,
-      crOld: (a, b) => (notes[a].cr || 0) - (notes[b].cr || 0) || a - b,
-    };
-    const cmp = s.shuffle ? null : CMP[s.sort];
-    const arrange = (a) => (cmp ? a.sort(cmp) : shuffle(a));
+    // 並び順：シャッフルなら混ぜる。日付順は上の時点でもう並んでいる
+    const arrange = (a) => (by ? a : shuffle(a));
     arrange(unread);
     if (useRead && s.readMode === 'unreadFirst') S.order = unread.concat(arrange(read));
     else if (useRead) S.order = unread;
@@ -627,7 +631,7 @@
     }
   }
 
-  const GRID_STEP = 60;
+  const GRID_STEP = 30; // 一度に描く枚数（多いと切り替えが重くなる。続きはスクロールで足す）
   let readObserver = null;
   const dwell = new Map();
   function gridCardHTML(k) {
@@ -726,11 +730,29 @@
     if (S.set.view === v) return;
     S.set.view = v;
     saveSettings();
+    // 先にボタンの粒を動かし、描き直しは次の描画のあとに回す（押した手ごたえを先に返す）
+    $$('.seg [data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
+    viewFocus = focusPos;
+    afterPaint(applyView);
+  }
+  let viewFocus = false;
+  function applyView() {
     renderAll();
-    if (v === 'grid' && focusPos) {
+    if (S.set.view === 'grid' && viewFocus && S.pos > 0) {
       const node = el.grid.querySelector(`[data-k="${S.pos}"]`);
       if (node) node.scrollIntoView({ block: 'center' });
     }
+  }
+
+  /**
+   * 重い処理を、ボタンの見た目が変わった画面を一度描いてから動かす。
+   * 続けて押されたときは、最後の 1 回だけ動かす
+   */
+  const paintJobs = new Map(); // 処理ごとに、最後に頼まれた番号
+  function afterPaint(fn) {
+    const id = (paintJobs.get(fn) || 0) + 1;
+    paintJobs.set(fn, id);
+    requestAnimationFrame(() => setTimeout(() => { if (paintJobs.get(fn) === id) fn(); }, 0));
   }
 
   // ---------- 絞り込みパネル ----------
@@ -783,7 +805,7 @@
     S.set.shuffle = on;
     saveSettings();
     syncSortUI();
-    rebuild();
+    afterPaint(rebuild);
   }
   /** 作成日の順の選択（選ぶとシャッフルはオフになる） */
   function setSort(dir) {

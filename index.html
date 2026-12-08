@@ -41,8 +41,17 @@
       <input type="search" id="q" placeholder="キーワード（スペースで AND）" autocomplete="off" enterkeyhint="search">
     </div>
     <div class="bar-actions">
-      <button type="button" class="btn" id="btn-filter" aria-expanded="false">絞り込み<span class="badge" id="filter-badge" hidden></span></button>
-      <button type="button" class="btn btn-icon btn-toggle" id="btn-shuffle" aria-pressed="true" aria-label="シャッフル" title="シャッフル（オフにすると日付順）">
+      <button type="button" class="btn btn-icon btn-wide" id="btn-filter" aria-expanded="false" aria-label="絞り込み" title="絞り込み">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3.5 5h17l-6.5 7.6V19l-4 1.8v-8.2z"/>
+        </svg>
+        <span class="badge" id="filter-badge" hidden></span>
+      </button>
+      <div class="seg seg-view" role="group" aria-label="表示">
+        <button type="button" data-view="card">カード</button>
+        <button type="button" data-view="grid">グリッド</button>
+      </div>
+      <button type="button" class="btn btn-icon btn-wide btn-toggle" id="btn-shuffle" aria-pressed="true" aria-label="シャッフル" title="シャッフル（オフにすると日付順）">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M3 6.5h2.6c2.2 0 3.4 1 4.6 2.8l2.6 4c1.2 1.8 2.4 2.8 4.6 2.8H20.5"/>
           <path d="M3 16.5h2.6c1.5 0 2.5-.5 3.4-1.4"/>
@@ -51,12 +60,7 @@
           <path d="M18 13.6l2.5 2.5-2.5 2.5"/>
         </svg>
       </button>
-      <span class="bar-spacer"></span>
-      <div class="seg" role="group" aria-label="表示">
-        <button type="button" data-view="card">カード</button>
-        <button type="button" data-view="grid">グリッド</button>
-      </div>
-      <button type="button" class="btn btn-icon" id="btn-menu" aria-label="設定">⋯</button>
+      <button type="button" class="btn btn-icon btn-wide" id="btn-menu" aria-label="設定">⋯</button>
     </div>
   </div>
 
