@@ -36,7 +36,7 @@
 
 <header class="bar" id="bar" hidden>
   <div class="bar-row">
-    <h1 class="logo">Keep&nbsp;Shuffle</h1>
+    <h1 class="logo"><img src="icons/icon-192.png" width="40" height="40" alt="Keep Shuffle"></h1>
     <div class="search">
       <input type="search" id="q" placeholder="キーワード（スペースで AND）" autocomplete="off" enterkeyhint="search">
     </div>
@@ -48,8 +48,15 @@
         <span class="badge" id="filter-badge" hidden></span>
       </button>
       <div class="seg seg-view" role="group" aria-label="表示">
-        <button type="button" data-view="card">カード</button>
-        <button type="button" data-view="grid">グリッド</button>
+        <button type="button" data-view="card" aria-label="カード" title="カード">
+          <svg class="v-ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="3"/></svg>
+        </button>
+        <button type="button" data-view="grid" aria-label="グリッド" title="グリッド">
+          <svg class="v-ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg>
+        </button>
+        <button type="button" data-view="tl" aria-label="タイムライン" title="タイムライン">
+          <svg class="v-ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="5.5" cy="6.5" r="2"/><path d="M10 6.5h10"/><circle cx="5.5" cy="17.5" r="2"/><path d="M10 17.5h10"/><path d="M10 12h6" opacity=".5"/></svg>
+        </button>
       </div>
       <button type="button" class="btn btn-icon btn-wide btn-toggle" id="btn-shuffle" aria-pressed="true" aria-label="シャッフル" title="シャッフル（オフにすると日付順）">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

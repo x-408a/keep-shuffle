@@ -3,7 +3,7 @@
   'use strict';
 
   // 直したら上げる（画面に表示して、新しい版に入れ替わったかを確かめられるようにする）
-  const VERSION = '14';
+  const VERSION = '16';
 
   // ---------- 保存（IndexedDB / localStorage） ----------
   const DB_NAME = 'keep-shuffle';
@@ -72,6 +72,7 @@
   const LS_SETTINGS = 'ks-settings';
   const LS_READ = 'ks-read';
   const SORTS = ['crNew', 'crOld']; // 日付順は作成日だけ
+  const VIEWS = ['card', 'grid', 'tl']; // カード / グリッド / タイムライン
   const DEFAULTS = {
     view: 'card',
     track: true,
@@ -98,6 +99,7 @@
       if (!('shuffle' in s)) out.shuffle = !s.sort || s.sort === 'shuffle';
       if (out.sort === 'edOld') out.sort = 'crOld'; // 更新日順はやめたので、向きだけ引き継ぐ
       if (!SORTS.includes(out.sort)) out.sort = DEFAULTS.sort;
+      if (!VIEWS.includes(out.view)) out.view = DEFAULTS.view;
       return out;
     } catch (e) {
       return { ...DEFAULTS };
@@ -399,6 +401,7 @@
 
   function prepare(data) {
     S.data = data;
+    hueOf = new Map(); // ラベルの色は取り込み直したら付け直す
     const { notes, labels } = data;
     S.hay = notes.map((n) => {
       let s = (n.t || '') + '\n' + (n.b || '');
@@ -636,7 +639,55 @@
   const dwell = new Map();
   function gridCardHTML(k) {
     const n = S.data.notes[S.order[k]];
+    if (S.set.view === 'tl') return postHTML(n, k);
     return `<article class="note${colorClass(n)}" data-k="${k}" tabindex="0">${noteHTML(n, false)}</article>`;
+  }
+
+  /**
+   * タイムラインのアイコンの色：ラベルで決める（同じラベルならいつも同じ色）。
+   * メモに付けた色ではなくラベルで決めるので、同じラベルなのに色が違う、ということが起きない。
+   * ラベルを名前順に並べた順番で 10 色を順に割り当てる（10 個までは必ず別の色になる）
+   */
+  let hueOf = new Map();
+  function labelHue(name) {
+    if (!hueOf.size && S.data) {
+      [...S.data.labels].sort((a, b) => a.localeCompare(b, 'ja')).forEach((l, i) => hueOf.set(l, i % 10));
+    }
+    return hueOf.get(name) || 0;
+  }
+
+  /** タイムライン（SNS の投稿のような 1 列）の 1 件 */
+  function postHTML(n, k) {
+    const label = n.g && n.g.length ? S.data.labels[n.g[0]] : '';
+    const name = label || 'メモ';
+    const f = n.f || 0;
+    const state = [f & 1 ? 'ピン留め' : '', f & 2 ? 'アーカイブ' : '', f & 4 ? 'ゴミ箱' : ''].filter(Boolean)
+      .map((t) => `<span class="post-state">${t}</span>`).join('');
+    const parts = [];
+    if (n.t) parts.push(`<h2 class="post-title">${rich(n.t)}</h2>`);
+    if (n.b) parts.push(`<div class="note-body post-body">${rich(n.b)}</div>`);
+    if (n.l) {
+      const li = (x) => `<li class="${x[1] ? 'done' : ''}"><span class="box" aria-hidden="true">${x[1] ? '✓' : ''}</span><span>${rich(x[0])}</span></li>`;
+      parts.push(`<ul class="note-list post-list">${n.l.filter((x) => !x[1]).concat(n.l.filter((x) => x[1])).map(li).join('')}</ul>`);
+    }
+    if (n.a) parts.push(`<div class="note-links">${n.a.map(([u, t]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t || u)}</a>`).join('')}</div>`);
+    if (n.im) {
+      const ims = n.im.slice(0, 4);
+      parts.push(`<div class="post-imgs note-imgs n${ims.length}">${ims.map((x) => `<img data-img="${esc(x)}" alt="">`).join('')}</div>`);
+    }
+    if (!n.t && !n.b && !n.l && !n.im) parts.push('<p class="note-blank">（空のメモ）</p>');
+    const tags = n.g ? n.g.map((g) => `<span class="post-tag">#${esc(S.data.labels[g])}</span>`).join('') : '';
+    const edited = n.ed && n.ed !== n.cr ? `<span>編集 ${fmtDate(n.ed)}</span>` : '';
+    const readMark = S.set.track && S.read.has(n.i) ? '<span class="read-dot" title="既読">既読</span>' : '';
+    return `<article class="post" data-k="${k}" tabindex="0">
+      <div class="post-avatar${label ? ' av-' + labelHue(label) : ''}" aria-hidden="true">${esc([...name][0])}</div>
+      <div class="post-main">
+        <header class="post-head"><b class="post-name">${esc(name)}</b><span class="post-date">${fmtDate(n.cr)}</span>${state}</header>
+        ${parts.join('')}
+        ${tags ? `<div class="post-tags">${tags}</div>` : ''}
+        <footer class="note-meta post-foot">${edited}${readMark}</footer>
+      </div>
+    </article>`;
   }
   function gridAppend(upto) {
     const end = Math.min(upto, S.order.length);
@@ -707,7 +758,8 @@
     const v = S.set.view;
     const has = S.order.length > 0;
     el.vCard.hidden = !(v === 'card' && has);
-    el.vGrid.hidden = !(v === 'grid' && has);
+    el.vGrid.hidden = !(v !== 'card' && has);
+    el.grid.classList.toggle('tl', v === 'tl');
     el.pager.hidden = !(v === 'card' && has);
     el.empty.hidden = has;
     document.body.classList.toggle('mode-card', v === 'card');
@@ -738,7 +790,7 @@
   let viewFocus = false;
   function applyView() {
     renderAll();
-    if (S.set.view === 'grid' && viewFocus && S.pos > 0) {
+    if (S.set.view !== 'card' && viewFocus && S.pos > 0) {
       const node = el.grid.querySelector(`[data-k="${S.pos}"]`);
       if (node) node.scrollIntoView({ block: 'center' });
     }
@@ -813,22 +865,33 @@
     setShuffle(false);
   }
 
-  /** 絞り込みの欄を、高さを伸ばしながら開け閉めする */
-  function toggleFilter() {
+  /**
+   * 絞り込みのパネル（ヘッダーの下に浮かぶ）を開け閉めする。
+   * 動かすのは transform と opacity だけ（高さを動かすと毎コマ並べ直しが走り、iPad で引っかかる）。
+   * force: true / false で開く・閉じるを決める。省くと切り替え
+   */
+  function toggleFilter(force) {
     const f = el.filter;
-    const open = f.hidden || f.dataset.closing === '1';
+    const isOpen = !f.hidden && f.dataset.closing !== '1';
+    const open = typeof force === 'boolean' ? force : !isOpen;
+    if (open === isOpen) return;
     el.btnFilter.setAttribute('aria-expanded', String(open));
     if (f._anim) f._anim.cancel();
+    if (open) {
+      // 画面の下端までに収める（はみ出す分はパネルの中でスクロール）
+      f.hidden = false;
+      const top = el.bar.getBoundingClientRect().bottom + 8;
+      f.style.maxHeight = Math.max(200, window.innerHeight - top - 16) + 'px';
+    }
     if (reduceMotion.matches || !f.animate) { f.hidden = !open; return; }
-    f.hidden = false;
     f.dataset.closing = open ? '' : '1';
-    const cs = getComputedStyle(f);
-    const shut = { height: '0px', paddingTop: '0px', paddingBottom: '0px', marginTop: '0px', marginBottom: '0px', opacity: 0, transform: 'translateY(-6px)' };
-    const full = { height: f.offsetHeight + 'px', paddingTop: cs.paddingTop, paddingBottom: cs.paddingBottom, marginTop: cs.marginTop, marginBottom: cs.marginBottom, opacity: 1, transform: 'none' };
-    f.style.overflow = 'hidden';
-    const a = f.animate(open ? [shut, full] : [full, shut], { duration: open ? 280 : 200, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    const shut = { opacity: 0, transform: 'translateY(-10px) scale(.97)' };
+    const full = { opacity: 1, transform: 'none' };
+    const a = f.animate(open ? [shut, full] : [full, shut], {
+      duration: open ? 240 : 160, easing: open ? 'cubic-bezier(.2, .9, .3, 1)' : 'ease-in',
+    });
     f._anim = a;
-    const done = () => { f.style.overflow = ''; f._anim = null; f.dataset.closing = ''; };
+    const done = () => { f._anim = null; f.dataset.closing = ''; };
     a.onfinish = () => { if (!open) f.hidden = true; done(); };
     a.oncancel = done;
   }
@@ -857,7 +920,7 @@
       a.hidden = false;
       $('#menu-bg').textContent = `撮影：${c.author}（開くたびに変わります）`;
     } catch (e) {
-      // オフラインで一覧が取れないときは出さない
+      // 一覧が取れないとき（オフラインなど）は出さない。設定を開いたときにもう一度試す
     }
   }
 
@@ -917,7 +980,18 @@
     $('#btn-next').addEventListener('click', () => go(1));
     $$('.seg [data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view, true)));
 
-    el.btnFilter.addEventListener('click', toggleFilter);
+    el.btnFilter.addEventListener('click', () => toggleFilter());
+    // パネルの外を触ったら閉じる
+    document.addEventListener('pointerdown', (e) => {
+      if (el.filter.hidden || el.filter.contains(e.target) || el.btnFilter.contains(e.target)) return;
+      toggleFilter(false);
+    });
+    // 向きを変えたときなど、パネルの高さを画面に合わせ直す
+    window.addEventListener('resize', () => {
+      if (el.filter.hidden) return;
+      const top = el.bar.getBoundingClientRect().bottom + 8;
+      el.filter.style.maxHeight = Math.max(200, window.innerHeight - top - 16) + 'px';
+    });
     el.filter.addEventListener('change', readFilterUI);
     el.fLabels.addEventListener('click', (e) => {
       const c = e.target.closest('.chip');
@@ -972,7 +1046,7 @@
       if (e.key === 'Enter' && e.target.dataset.k) e.target.click();
     });
     new IntersectionObserver((ents) => {
-      if (ents.some((x) => x.isIntersecting) && S.set.view === 'grid') gridAppend(S.gridCount + GRID_STEP);
+      if (ents.some((x) => x.isIntersecting) && S.set.view !== 'card') gridAppend(S.gridCount + GRID_STEP);
     }, { rootMargin: '1200px' }).observe(el.sentinel);
 
     // カード：既読の切り替え
@@ -1007,12 +1081,16 @@
       if (S.set.view === 'card' && (k === 'ArrowRight' || k === 'j' || (k === ' ' && !e.shiftKey))) { e.preventDefault(); go(1); }
       else if (S.set.view === 'card' && (k === 'ArrowLeft' || k === 'k' || (k === ' ' && e.shiftKey))) { e.preventDefault(); go(-1); }
       else if (k === 's' || k === 'S') setShuffle(true); // オンのときは混ぜ直す
-      else if (k === 'g' || k === 'G') setView(S.set.view === 'card' ? 'grid' : 'card', true);
+      else if (k === 'g' || k === 'G') setView(VIEWS[(VIEWS.indexOf(S.set.view) + 1) % VIEWS.length], true);
       else if (k === '/') { e.preventDefault(); el.q.focus(); }
     });
 
     // 設定
-    $('#btn-menu').addEventListener('click', () => { updateMenuInfo(); el.menu.showModal(); });
+    $('#btn-menu').addEventListener('click', () => {
+      updateMenuInfo();
+      if ($('#btn-bg').hidden) showBgCredit(); // 起動時に取れなかったときは、開いたときにもう一度
+      el.menu.showModal();
+    });
     el.menu.addEventListener('click', (e) => { if (e.target === el.menu) el.menu.close(); });
     el.optTrack.addEventListener('change', () => {
       S.set.track = el.optTrack.checked;
