@@ -3,7 +3,7 @@
   'use strict';
 
   // 直したら上げる（画面に表示して、新しい版に入れ替わったかを確かめられるようにする）
-  const VERSION = '6';
+  const VERSION = '7';
 
   // ---------- 保存（IndexedDB / localStorage） ----------
   const DB_NAME = 'keep-shuffle';
@@ -81,6 +81,7 @@
     noLabel: false, // 「ラベルなし」を選んだか
     labelMode: 'any', // any: いずれか / all: すべて
     theme: 'brown',
+    sort: 'shuffle', // shuffle / crNew / crOld / edNew / edOld
     yearFrom: '',
     yearTo: '',
     kind: 'all',
@@ -485,8 +486,18 @@
       if (useRead && S.read.has(n.i)) read.push(i);
       else unread.push(i);
     }
-    shuffle(unread);
-    if (useRead && s.readMode === 'unreadFirst') S.order = unread.concat(shuffle(read));
+    // 並び順：シャッフルか、日付順（同じ日時なら取り込んだ順）
+    const ed = (n) => n.ed || n.cr || 0;
+    const CMP = {
+      crNew: (a, b) => (notes[b].cr || 0) - (notes[a].cr || 0) || a - b,
+      crOld: (a, b) => (notes[a].cr || 0) - (notes[b].cr || 0) || a - b,
+      edNew: (a, b) => ed(notes[b]) - ed(notes[a]) || a - b,
+      edOld: (a, b) => ed(notes[a]) - ed(notes[b]) || a - b,
+    };
+    const cmp = CMP[s.sort];
+    const arrange = (a) => (cmp ? a.sort(cmp) : shuffle(a));
+    arrange(unread);
+    if (useRead && s.readMode === 'unreadFirst') S.order = unread.concat(arrange(read));
     else if (useRead) S.order = unread;
     else S.order = unread; // 既読で分けていないので全部ここに入っている
     S.pos = 0;
@@ -547,7 +558,7 @@
     if (f & 2) meta.push('<span class="tag tag-state">アーカイブ</span>');
     if (f & 4) meta.push('<span class="tag tag-state">ゴミ箱</span>');
     if (n.g) n.g.forEach((g) => meta.push(`<span class="tag">${esc(S.data.labels[g])}</span>`));
-    let date = fmtDate(n.cr);
+    let date = fmtDate(!big && S.set.sort.startsWith('ed') ? n.ed || n.cr : n.cr);
     if (big && n.ed) date += `（編集 ${fmtDate(n.ed)}）`;
     const readMark = S.set.track && !big && S.read.has(n.i) ? '<span class="read-dot" title="既読">既読</span>' : '';
     parts.push(`<footer class="note-meta">${meta.join('')}<span class="note-date">${date}</span>${readMark}</footer>`);
@@ -720,6 +731,8 @@
     el.fRead.value = s.readMode;
     el.optTrack.checked = s.track;
     el.q.value = s.q;
+    $('#sort').value = s.sort;
+    if ($('#sort').value !== s.sort) { s.sort = 'shuffle'; $('#sort').value = 'shuffle'; }
   }
   function readFilterUI() {
     const s = S.set;
@@ -739,6 +752,16 @@
     s.kind = el.fKind.value;
     s.readMode = el.fRead.value;
     saveSettings();
+    rebuild();
+  }
+
+  /** シャッフルボタン：並び順をシャッフルに戻して並べ直す */
+  function shuffleNow() {
+    if (S.set.sort !== 'shuffle') {
+      S.set.sort = 'shuffle';
+      $('#sort').value = 'shuffle';
+      saveSettings();
+    }
     rebuild();
   }
 
@@ -792,7 +815,12 @@
     $('#imp-dir').addEventListener('change', (e) => e.target.files.length && runImport([...e.target.files]));
     $('#btn-import-cancel').addEventListener('click', () => start(S.data, false));
 
-    $('#btn-shuffle').addEventListener('click', rebuild);
+    $('#btn-shuffle').addEventListener('click', shuffleNow);
+    $('#sort').addEventListener('change', (e) => {
+      S.set.sort = e.target.value;
+      saveSettings();
+      rebuild();
+    });
     $('#btn-prev').addEventListener('click', () => go(-1));
     $('#btn-next').addEventListener('click', () => go(1));
     $$('.seg [data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view, true)));
@@ -823,7 +851,7 @@
       applyTheme();
     });
     $('#btn-filter-reset').addEventListener('click', () => {
-      const keep = { view: S.set.view, track: S.set.track, q: S.set.q, theme: S.set.theme };
+      const keep = { view: S.set.view, track: S.set.track, q: S.set.q, theme: S.set.theme, sort: S.set.sort };
       S.set = { ...DEFAULTS, states: { ...DEFAULTS.states }, ...keep };
       saveSettings();
       syncFilterUI();
@@ -889,7 +917,7 @@
       const k = e.key;
       if (S.set.view === 'card' && (k === 'ArrowRight' || k === 'j' || (k === ' ' && !e.shiftKey))) { e.preventDefault(); go(1); }
       else if (S.set.view === 'card' && (k === 'ArrowLeft' || k === 'k' || (k === ' ' && e.shiftKey))) { e.preventDefault(); go(-1); }
-      else if (k === 's' || k === 'S') rebuild();
+      else if (k === 's' || k === 'S') shuffleNow();
       else if (k === 'g' || k === 'G') setView(S.set.view === 'card' ? 'grid' : 'card', true);
       else if (k === '/') { e.preventDefault(); el.q.focus(); }
     });

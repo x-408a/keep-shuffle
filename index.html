@@ -29,6 +29,13 @@
         <button type="button" data-view="card">カード</button>
         <button type="button" data-view="grid">グリッド</button>
       </div>
+      <select id="sort" class="sort" aria-label="並び順">
+        <option value="shuffle">シャッフル</option>
+        <option value="crNew">作成日が新しい順</option>
+        <option value="crOld">作成日が古い順</option>
+        <option value="edNew">更新日が新しい順</option>
+        <option value="edOld">更新日が古い順</option>
+      </select>
       <button type="button" class="btn btn-primary" id="btn-shuffle">シャッフル</button>
       <button type="button" class="btn btn-icon" id="btn-menu" aria-label="設定">⋯</button>
     </div>
