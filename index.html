@@ -42,23 +42,34 @@
     </div>
     <div class="bar-actions">
       <button type="button" class="btn" id="btn-filter" aria-expanded="false">絞り込み<span class="badge" id="filter-badge" hidden></span></button>
+      <button type="button" class="btn btn-icon btn-toggle" id="btn-shuffle" aria-pressed="true" aria-label="シャッフル" title="シャッフル（オフにすると日付順）">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 6.5h2.6c2.2 0 3.4 1 4.6 2.8l2.6 4c1.2 1.8 2.4 2.8 4.6 2.8H20.5"/>
+          <path d="M3 16.5h2.6c1.5 0 2.5-.5 3.4-1.4"/>
+          <path d="M14.4 7.9c.9-.9 1.9-1.4 3.4-1.4h2.7"/>
+          <path d="M18 4l2.5 2.5L18 9"/>
+          <path d="M18 13.6l2.5 2.5-2.5 2.5"/>
+        </svg>
+      </button>
+      <span class="bar-spacer"></span>
       <div class="seg" role="group" aria-label="表示">
         <button type="button" data-view="card">カード</button>
         <button type="button" data-view="grid">グリッド</button>
       </div>
-      <select id="sort" class="sort" aria-label="並び順">
-        <option value="shuffle">シャッフル</option>
-        <option value="crNew">作成日が新しい順</option>
-        <option value="crOld">作成日が古い順</option>
-        <option value="edNew">更新日が新しい順</option>
-        <option value="edOld">更新日が古い順</option>
-      </select>
-      <button type="button" class="btn btn-primary" id="btn-shuffle">シャッフル</button>
       <button type="button" class="btn btn-icon" id="btn-menu" aria-label="設定">⋯</button>
     </div>
   </div>
 
   <div class="filter" id="filter" hidden>
+    <fieldset>
+      <legend>作成日の順（シャッフルがオフのとき）</legend>
+      <div class="f-sort">
+        <div class="seg seg-small" id="f-sort-dir" role="group" aria-label="作成日の順">
+          <button type="button" data-dir="New">新しい順</button>
+          <button type="button" data-dir="Old">古い順</button>
+        </div>
+      </div>
+    </fieldset>
     <fieldset>
       <legend>状態</legend>
       <label class="chk"><input type="checkbox" data-state="normal"> 通常</label>

@@ -104,8 +104,23 @@ select {
   border: 1px solid var(--line); border-radius: 999px; background: var(--panel);
   font-size: 16px; /* iOS で拡大されないよう 16px 以上 */
 }
-.sort { min-height: 44px; border-radius: 999px; padding: 0 12px; font-size: 15px; font-weight: 600; }
-.bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* 操作の段：検索の下に 1 段で並べ、カード／グリッドと設定は右端に寄せる */
+.bar-actions { display: flex; flex: 1 1 100%; align-items: center; gap: 8px; min-width: 0; }
+.bar-spacer { flex: 1; }
+/* 広い画面では、検索と同じ段に並べる */
+@media (min-width: 1100px) { .bar-actions { flex: 0 1 auto; } .bar-spacer { flex: 0 0 8px; } }
+/* 狭い画面では、少し詰めて 1 段に収める */
+@media (max-width: 440px) {
+  .bar-actions { gap: 6px; }
+  #btn-filter { padding: 0 12px; font-size: 14px; }
+  .bar .seg button { padding: 0 9px; font-size: 14px; white-space: nowrap; }
+}
+@media (max-width: 380px) {
+  .bar-actions { gap: 4px; }
+  #btn-filter { padding: 0 10px; font-size: 13px; }
+  .bar .seg button { padding: 0 7px; font-size: 13px; }
+}
+.f-sort { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .status { max-width: 1400px; margin: 4px auto 0; font-size: 13px; color: var(--sub); }
 
 .filter {
@@ -324,18 +339,19 @@ body::before {
 .pager-btn { min-width: 112px; }
 
 /* ボタン：ガラスのカプセル */
-.btn, .chip, .search input, select, .sort {
+.btn, .chip, .search input, select {
   background: var(--glass-strong);
   border: 1px solid var(--glass-border);
   box-shadow: var(--glass-hi), 0 1px 2px rgba(0, 0, 0, .05);
 }
-.btn-primary, .chip[aria-pressed="true"], .badge {
+.btn-primary, .chip[aria-pressed="true"], .badge, .btn-toggle[aria-pressed="true"] {
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 78%, #fff), var(--accent));
   border-color: color-mix(in srgb, var(--accent) 55%, #fff);
   color: var(--accent-fg);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 4px 14px color-mix(in srgb, var(--accent) 35%, transparent);
 }
-:root[data-scheme="dark"] .btn-primary, :root[data-scheme="dark"] .chip[aria-pressed="true"], :root[data-scheme="dark"] .badge {
+.btn-toggle[aria-pressed="false"] { color: var(--sub); }
+:root[data-scheme="dark"] .btn-primary, :root[data-scheme="dark"] .chip[aria-pressed="true"], :root[data-scheme="dark"] .badge, :root[data-scheme="dark"] .btn-toggle[aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--accent) 70%, #fff);
 }
 .btn-danger { color: #d93025; }
@@ -356,7 +372,17 @@ body::before {
   background: var(--glass-soft); border: 1px solid var(--glass-border); border-radius: 20px;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, .04);
 }
-select { border-radius: 12px; }
+/* セレクト：iOS の標準の見た目をやめ、ほかのボタンと同じ高さ・形にそろえる */
+select {
+  -webkit-appearance: none; appearance: none;
+  height: 40px; min-height: 40px; padding: 0 34px 0 14px; border-radius: 999px;
+  font-size: 15px; line-height: 38px; color: var(--fg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%235f6368' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 13px center; background-size: 11px 8px;
+}
+:root[data-scheme="dark"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23bdc1c6' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
 
 /* メモ */
 .note { border: 1px solid var(--glass-border); }
@@ -396,7 +422,7 @@ a.btn[hidden] { display: none; }
 
 /* ---------- 動き（ひかえめに） ---------- */
 body { transition: background-color .3s, color .3s; }
-.btn, .seg button, .chip, .swatch, .sort, select, .search input, .note-read {
+.btn, .seg button, .chip, .swatch, select, .search input, .note-read {
   transition: transform .15s var(--ease), background-color .2s, border-color .2s, color .2s, box-shadow .2s, opacity .2s, filter .15s;
 }
 .seg button:active, .chip:active { transform: scale(.95); }
@@ -408,7 +434,6 @@ body { transition: background-color .3s, color .3s; }
   .btn:hover:not(:disabled) { filter: brightness(.96); }
   .grid .note:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0, 0, 0, .12), var(--shadow); }
 }
-.filter:not([hidden]) { animation: ks-drop .22s var(--ease); }
 .menu[open] { animation: ks-pop .22s var(--ease); }
 .menu[open]::backdrop { animation: ks-fade .22s ease; }
 .read-dot { animation: ks-fade .4s ease; }
