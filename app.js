@@ -3,7 +3,7 @@
   'use strict';
 
   // 直したら上げる（画面に表示して、新しい版に入れ替わったかを確かめられるようにする）
-  const VERSION = '18';
+  const VERSION = '19';
 
   // ---------- 保存（IndexedDB / localStorage） ----------
   const DB_NAME = 'keep-shuffle';
@@ -645,20 +645,29 @@
 
   /**
    * タイムラインのアイコンの色：ラベルで決める（同じラベルならいつも同じ色）。
-   * メモに付けた色ではなくラベルで決めるので、同じラベルなのに色が違う、ということが起きない。
-   * ラベルを名前順に並べた順番で 10 色を順に割り当てる（10 個までは必ず別の色になる）
+   * ラベルを名前順に並べた順番 i から、色相を黄金角（約 137.5°）ずつずらして決める。
+   * ラベルが何個あっても色相がかぶらず、明るさも 3 段階で回すので、近い色相どうしも見分けやすい
    */
   let hueOf = new Map();
-  function labelHue(name) {
+  function labelColor(name) {
     if (!hueOf.size && S.data) {
-      [...S.data.labels].sort((a, b) => a.localeCompare(b, 'ja')).forEach((l, i) => hueOf.set(l, i % 10));
+      [...S.data.labels].sort((a, b) => a.localeCompare(b, 'ja')).forEach((l, i) => {
+        hueOf.set(l, { h: Math.round(((20 + i * 137.508) % 360) * 10) / 10, t: i % 3 }); // 小数 1 けたまで残して、数が多くてもかぶらない
+      });
     }
-    return hueOf.get(name) || 0;
+    return hueOf.get(name) || { h: 0, t: 0 };
   }
 
   /** タイムラインのアイコンの文字：先頭の「_」や空白を飛ばした最初の 1 文字（英字は大文字に） */
   function avatarChar(name) {
     return [...(name.replace(/^[_\s]+/, '') || 'メ')][0].toUpperCase();
+  }
+
+  /** タイムラインのアイコン。ラベルがあれば、そのラベルの色（--h: 色相、t0〜t2: 明るさの段） */
+  function avatarHTML(label, name) {
+    if (!label) return `<div class="post-avatar" aria-hidden="true">${esc(avatarChar(name))}</div>`;
+    const c = labelColor(label);
+    return `<div class="post-avatar av t${c.t}" style="--h:${c.h}" aria-hidden="true">${esc(avatarChar(name))}</div>`;
   }
 
   /** タイムライン（SNS の投稿のような 1 列）の 1 件 */
@@ -686,7 +695,7 @@
     const edited = n.ed && n.ed !== n.cr ? `<span>編集 ${fmtDate(n.ed)}</span>` : '';
     const readMark = S.set.track && S.read.has(n.i) ? '<span class="read-dot" title="既読">既読</span>' : '';
     return `<article class="post" data-k="${k}" tabindex="0">
-      <div class="post-avatar${label ? ' av-' + labelHue(label) : ''}" aria-hidden="true">${esc(avatarChar(name))}</div>
+      ${avatarHTML(label, name)}
       <div class="post-main">
         <header class="post-head"><b class="post-name">${esc(name)}</b><span class="post-date">${fmtDate(n.cr)}</span>${state}</header>
         ${parts.join('')}

@@ -496,17 +496,21 @@ body { transition: background-color .3s, color .3s; }
 .post:first-child { border-top: 0; }
 .post:active { background: rgba(127, 127, 127, .1); }
 @media (hover: hover) { .post:hover { background: rgba(127, 127, 127, .06); } }
+/* アイコン：淡い地に、同じ系統の濃い色の文字（まわりのガラスになじむよう控えめに） */
 .post-avatar {
   flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
-  font-size: 18px; font-weight: 800; color: var(--accent-fg);
-  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 2px 6px rgba(0, 0, 0, .12);
+  font-size: 18px; font-weight: 800;
+  background: rgba(127, 127, 127, .16); color: var(--sub); /* ラベルなし（メモ） */
 }
-/* ラベルごとの色（10 色。白い文字が読める濃さ） */
-.post-avatar[class*="av-"] { color: #fff; background: var(--av); }
-.av-0 { --av: #c5221f; } .av-1 { --av: #e37400; } .av-2 { --av: #b08400; } .av-3 { --av: #188038; }
-.av-4 { --av: #007b83; } .av-5 { --av: #1a73e8; } .av-6 { --av: #3f51b5; } .av-7 { --av: #8e24aa; }
-.av-8 { --av: #c2185b; } .av-9 { --av: #6d4c41; }
+/* ラベルの色：色相（--h）は JS で決める。明るさは t0〜t2 の 3 段階 */
+.post-avatar.av { background: hsl(var(--h), 40%, var(--av-bg)); color: hsl(var(--h), 38%, var(--av-fg)); }
+.av.t0 { --av-bg: 88%; --av-fg: 34%; }
+.av.t1 { --av-bg: 92%; --av-fg: 38%; }
+.av.t2 { --av-bg: 83%; --av-fg: 30%; }
+:root[data-scheme="dark"] .post-avatar.av { background: hsl(var(--h), 22%, var(--av-bg)); color: hsl(var(--h), 45%, var(--av-fg)); }
+:root[data-scheme="dark"] .av.t0 { --av-bg: 26%; --av-fg: 80%; }
+:root[data-scheme="dark"] .av.t1 { --av-bg: 31%; --av-fg: 84%; }
+:root[data-scheme="dark"] .av.t2 { --av-bg: 21%; --av-fg: 74%; }
 .post-main { flex: 1 1 auto; min-width: 0; }
 .post-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 2px; font-size: 14px; }
 .post-name { font-weight: 800; }
