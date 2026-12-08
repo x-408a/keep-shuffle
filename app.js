@@ -3,7 +3,7 @@
   'use strict';
 
   // 直したら上げる（画面に表示して、新しい版に入れ替わったかを確かめられるようにする）
-  const VERSION = '20';
+  const VERSION = '21';
 
   // ---------- 保存（IndexedDB / localStorage） ----------
   const DB_NAME = 'keep-shuffle';
@@ -766,8 +766,6 @@
       for (const k of S.order) if (!S.read.has(S.data.notes[k].i)) unread++;
       t += ` ・ 未読 ${nf.format(unread)} 件`;
     }
-    const until = activeUntil();
-    if (until) t += ` ・ ${fmtDate(until)} からさかのぼって表示`;
     el.status.textContent = t;
     const fc = filterCount();
     el.filterBadge.hidden = !fc;
