@@ -3,7 +3,7 @@
   'use strict';
 
   // 直したら上げる（画面に表示して、新しい版に入れ替わったかを確かめられるようにする）
-  const VERSION = '5';
+  const VERSION = '6';
 
   // ---------- 保存（IndexedDB / localStorage） ----------
   const DB_NAME = 'keep-shuffle';
@@ -57,8 +57,8 @@
 
   // テーマカラー（light: 明るい画面のとき / dark: ダークモードのとき / fg: ボタンの文字色。省略は白）
   const THEMES = [
+    { id: 'brown', name: '山吹色', light: '#b06000', dark: '#f0a63a' },
     { id: 'yellow', name: 'Keep の黄色', light: '#f4b400', dark: '#fdd663', fg: '#202124' },
-    { id: 'brown', name: '茶色', light: '#b06000', dark: '#f0a63a' },
     { id: 'navy', name: 'ネイビー', light: '#24406b', dark: '#8fb3e8' },
     { id: 'blue', name: 'ブルー', light: '#1a73e8', dark: '#8ab4f8' },
     { id: 'teal', name: '青緑', light: '#0f7c72', dark: '#5fd0c3' },
@@ -80,7 +80,7 @@
     labels: [], // 選んだラベルの名前
     noLabel: false, // 「ラベルなし」を選んだか
     labelMode: 'any', // any: いずれか / all: すべて
-    theme: 'yellow',
+    theme: 'brown',
     yearFrom: '',
     yearTo: '',
     kind: 'all',
