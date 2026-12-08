@@ -3,7 +3,7 @@
   'use strict';
 
   // 直したら上げる（画面に表示して、新しい版に入れ替わったかを確かめられるようにする）
-  const VERSION = '19';
+  const VERSION = '20';
 
   // ---------- 保存（IndexedDB / localStorage） ----------
   const DB_NAME = 'keep-shuffle';
@@ -88,6 +88,7 @@
     scheme: 'auto', // auto（端末に合わせる）/ light / dark
     yearFrom: '',
     yearTo: '',
+    tlUntil: 0, // タイムラインを始める時点（作成日時の秒）。yearTo と同じ年のときだけ効く
     kind: 'all',
     q: '',
   };
@@ -468,6 +469,7 @@
       : null;
     const yf = s.yearFrom ? +s.yearFrom : 0;
     const yt = s.yearTo ? +s.yearTo : 9999;
+    const until = activeUntil();
     // ラベル：名前から番号にする（取り込み直してもラベルの選択が残るよう、設定には名前で持つ）
     const selIdx = s.labels.map((name) => S.data.labels.indexOf(name)).filter((x) => x >= 0);
     const useLabel = selIdx.length > 0 || s.noLabel;
@@ -499,6 +501,7 @@
       }
       const y = S.years[i];
       if (y < yf || y > yt) continue;
+      if (until && (n.cr || 0) > until) continue;
       if (s.kind === 'text' && n.l) continue;
       if (s.kind === 'list' && !n.l) continue;
       if (s.kind === 'image' && !n.im) continue;
@@ -763,6 +766,8 @@
       for (const k of S.order) if (!S.read.has(S.data.notes[k].i)) unread++;
       t += ` ・ 未読 ${nf.format(unread)} 件`;
     }
+    const until = activeUntil();
+    if (until) t += ` ・ ${fmtDate(until)} からさかのぼって表示`;
     el.status.textContent = t;
     const fc = filterCount();
     el.filterBadge.hidden = !fc;
@@ -796,11 +801,39 @@
   function setView(v, focusPos) {
     if (S.set.view === v) return;
     S.set.view = v;
+    // タイムラインに切り替えたときは、作成した年の「はじめ」だけをランダムな年にし、新しい順で並べる
+    if (v === 'tl') startTimeline();
     saveSettings();
     // 先にボタンの粒を動かし、描き直しは次の描画のあとに回す（押した手ごたえを先に返す）
     $$('.seg [data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
     viewFocus = focusPos;
-    afterPaint(applyView);
+    afterPaint(v === 'tl' ? rebuild : applyView);
+  }
+  /**
+   * タイムラインの始め方：開くたびに違う時期から読めるよう、始める時点をランダムに選ぶ。
+   * 年をランダムに選び、その年のメモを 1 件ランダムに選んで、その作成日時から新しい順にさかのぼる
+   * （日付をランダムに選ぶと、メモのない時期に当たって空になることがあるため、メモから選ぶ）
+   */
+  function startTimeline() {
+    const { notes } = S.data;
+    const ys = [...new Set(S.years.filter(Boolean))];
+    if (ys.length) {
+      const y = ys[Math.floor(Math.random() * ys.length)];
+      const inYear = [];
+      for (let i = 0; i < notes.length; i++) if (S.years[i] === y) inYear.push(i);
+      S.set.yearFrom = '';
+      S.set.yearTo = String(y);
+      S.set.tlUntil = notes[inYear[Math.floor(Math.random() * inYear.length)]].cr || 0;
+    }
+    S.set.shuffle = false;
+    S.set.sort = 'crNew';
+    syncFilterUI();
+  }
+  /** 始める時点が効いているか（「いま」の年を変えたり条件をクリアしたりしたら外れる） */
+  function activeUntil() {
+    const s = S.set;
+    if (!s.tlUntil || !s.yearTo) return 0;
+    return new Date(s.tlUntil * 1000).getFullYear() === +s.yearTo ? s.tlUntil : 0;
   }
   let viewFocus = false;
   function applyView() {
@@ -923,19 +956,26 @@
   }
 
   // ---------- 背景の写真の出どころ ----------
-  // index.html の head で選んだ番号（data-bg）から、作者と元のページ（Unsplash）を出す
-  async function showBgCredit() {
+  // index.html の head で選んだ番号（data-bg）から、作者と元のページ（Unsplash）を出す。
+  // 一覧は index.html に埋め込んである（#bg-credits）。別のファイルを読みに行くと、
+  // iPad のホーム画面のアプリで読み込めないことがあったため
+  function showBgCredit() {
+    const info = $('#menu-bg');
     try {
       const pick = +document.documentElement.dataset.bg;
-      const list = await (await fetch('bg/credits.json')).json();
+      const list = JSON.parse($('#bg-credits').textContent);
       const c = list[pick - 1];
-      if (!c) return;
+      if (!c) {
+        info.textContent = `開くたびに変わります（Unsplash の写真）※写真 ${pick} の情報が見つかりません`;
+        return;
+      }
       const a = $('#btn-bg');
       a.href = c.url;
       a.hidden = false;
-      $('#menu-bg').textContent = `撮影：${c.author}（開くたびに変わります）`;
+      info.textContent = `撮影：${c.author}（開くたびに変わります）`;
     } catch (e) {
-      // 一覧が取れないとき（オフラインなど）は出さない。設定を開いたときにもう一度試す
+      // 出せない理由を書いておく（原因を追いやすくするため）
+      info.textContent = `開くたびに変わります（Unsplash の写真）※写真の情報を読み込めませんでした（${e.message}）`;
     }
   }
 
