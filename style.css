@@ -390,20 +390,9 @@ select { border-radius: 12px; }
 .import-box { padding: 32px; border-radius: 28px; }
 .progress-bar { background: var(--track); }
 
-/* 背景の写真の元のページを開くボタン（左下） */
-.bg-credit {
-  position: fixed; left: 12px; bottom: calc(12px + var(--safe-b)); z-index: 9;
-  display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px;
-  border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--fg); text-decoration: none;
-  background: var(--glass);
-  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-hi), var(--glass-shadow);
-  transition: transform .15s var(--ease);
-}
-.bg-credit:active { transform: scale(.95); }
-/* 幅が狭いときは、下のページ送りと重ならないよう上に逃がす */
-@media (max-width: 760px) { .mode-card .bg-credit { bottom: calc(84px + var(--safe-b)); } }
+/* 設定の「元の写真を見る」（リンクをボタンの見た目に） */
+a.btn { text-decoration: none; }
+a.btn[hidden] { display: none; }
 
 /* ---------- 動き（ひかえめに） ---------- */
 body { transition: background-color .3s, color .3s; }

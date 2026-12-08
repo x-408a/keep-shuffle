@@ -168,8 +168,6 @@
   <button type="button" class="btn pager-btn btn-primary" id="btn-next" aria-label="次へ">次 ›</button>
 </nav>
 
-<a class="bg-credit" id="bg-credit" target="_blank" rel="noopener" hidden>📷 背景の写真</a>
-
 <dialog class="menu" id="menu">
   <form method="dialog" class="menu-inner">
     <h2>設定</h2>
@@ -194,6 +192,10 @@
     <p class="menu-title">テーマカラー：<span id="opt-theme-name"></span></p>
     <div class="swatches" id="opt-theme" role="group" aria-label="テーマカラー"></div>
 
+    <p class="menu-title">背景の写真</p>
+    <p class="menu-info" id="menu-bg">開くたびに変わります（Unsplash の写真）</p>
+    <a class="btn" id="btn-bg" target="_blank" rel="noopener" hidden>元の写真を見る（Unsplash）</a>
+
     <hr>
     <p class="menu-info" id="menu-data"></p>
     <button type="button" class="btn" id="btn-reimport">データを取り込み直す</button>
@@ -201,7 +203,6 @@
 
     <hr>
     <p class="menu-info">操作：← → で前後、S でシャッフル、G で表示切り替え、/ で検索</p>
-    <p class="menu-info" id="menu-bg">背景の写真：Unsplash</p>
     <p class="menu-info version"></p>
     <div class="menu-foot"><button class="btn btn-primary" value="close">閉じる</button></div>
   </form>

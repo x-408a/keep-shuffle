@@ -3,7 +3,7 @@
   'use strict';
 
   // 直したら上げる（画面に表示して、新しい版に入れ替わったかを確かめられるようにする）
-  const VERSION = '11';
+  const VERSION = '12';
 
   // ---------- 保存（IndexedDB / localStorage） ----------
   const DB_NAME = 'keep-shuffle';
@@ -799,11 +799,10 @@
       const list = await (await fetch('bg/credits.json')).json();
       const c = list[pick - 1];
       if (!c) return;
-      const a = $('#bg-credit');
+      const a = $('#btn-bg');
       a.href = c.url;
-      a.title = `${c.author}（Unsplash で見る）`;
       a.hidden = false;
-      $('#menu-bg').innerHTML = `背景の写真：<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.author)}（Unsplash で見る）</a>`;
+      $('#menu-bg').textContent = `撮影：${c.author}（開くたびに変わります）`;
     } catch (e) {
       // オフラインで一覧が取れないときは出さない
     }
