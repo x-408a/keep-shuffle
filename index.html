@@ -4,8 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Keep Shuffle</title>
-<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f5f1">
+<script>
+  // 画面の明るさを、描く前に決める（設定が「自動」なら端末に合わせる）
+  (function () {
+    var s = 'auto';
+    try { s = JSON.parse(localStorage.getItem('ks-settings') || '{}').scheme || 'auto'; } catch (e) {}
+    var dark = s === 'dark' || (s !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.scheme = dark ? 'dark' : 'light';
+    if (dark) document.querySelector('meta[name="theme-color"]').content = '#1c1c1e';
+
+    // 背景の写真を、開くたびにランダムに選ぶ（bg/001.jpg〜bg/100.jpg。前回と同じものは避ける）
+    var n = 100, last = 0, pick;
+    try { last = +localStorage.getItem('ks-bg') || 0; } catch (e) {}
+    do { pick = 1 + Math.floor(Math.random() * n); } while (n > 1 && pick === last);
+    try { localStorage.setItem('ks-bg', pick); } catch (e) {}
+    document.documentElement.dataset.bg = pick;
+    document.documentElement.style.setProperty('--bg-img', 'url("bg/' + String(pick).padStart(3, '0') + '.jpg")');
+  })();
+</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Keep Shuffle">
@@ -151,6 +168,8 @@
   <button type="button" class="btn pager-btn btn-primary" id="btn-next" aria-label="次へ">次 ›</button>
 </nav>
 
+<a class="bg-credit" id="bg-credit" target="_blank" rel="noopener" hidden>📷 背景の写真</a>
+
 <dialog class="menu" id="menu">
   <form method="dialog" class="menu-inner">
     <h2>設定</h2>
@@ -165,6 +184,13 @@
     <button type="button" class="btn" id="btn-read-reset">既読をすべてリセット</button>
 
     <hr>
+    <p class="menu-title">画面の明るさ</p>
+    <div class="seg" id="opt-scheme" role="group" aria-label="画面の明るさ">
+      <button type="button" data-sch="auto">自動</button>
+      <button type="button" data-sch="light">ライト</button>
+      <button type="button" data-sch="dark">ダーク</button>
+    </div>
+
     <p class="menu-title">テーマカラー：<span id="opt-theme-name"></span></p>
     <div class="swatches" id="opt-theme" role="group" aria-label="テーマカラー"></div>
 
@@ -174,7 +200,8 @@
     <button type="button" class="btn btn-danger" id="btn-delete">この端末からデータを削除</button>
 
     <hr>
-    <p class="menu-info">操作：← → ／ スワイプで前後、S でシャッフル、G で表示切り替え、/ で検索</p>
+    <p class="menu-info">操作：← → で前後、S でシャッフル、G で表示切り替え、/ で検索</p>
+    <p class="menu-info" id="menu-bg">背景の写真：Unsplash</p>
     <p class="menu-info version"></p>
     <div class="menu-foot"><button class="btn btn-primary" value="close">閉じる</button></div>
   </form>

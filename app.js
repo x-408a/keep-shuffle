@@ -3,7 +3,7 @@
   'use strict';
 
   // 直したら上げる（画面に表示して、新しい版に入れ替わったかを確かめられるようにする）
-  const VERSION = '7';
+  const VERSION = '11';
 
   // ---------- 保存（IndexedDB / localStorage） ----------
   const DB_NAME = 'keep-shuffle';
@@ -82,6 +82,7 @@
     labelMode: 'any', // any: いずれか / all: すべて
     theme: 'brown',
     sort: 'shuffle', // shuffle / crNew / crOld / edNew / edOld
+    scheme: 'auto', // auto（端末に合わせる）/ light / dark
     yearFrom: '',
     yearTo: '',
     kind: 'all',
@@ -137,6 +138,9 @@
   };
 
   const nf = new Intl.NumberFormat('ja-JP');
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const systemDark = matchMedia('(prefers-color-scheme: dark)');
+  const EASE = 'cubic-bezier(.2, .7, .2, 1)';
   const isTyping = () => {
     const a = document.activeElement;
     return a && (a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.tagName === 'TEXTAREA');
@@ -596,7 +600,8 @@
     renderStatus();
   }
 
-  function renderCard() {
+  /** dir: next / prev（前後に送ったとき）、fade（並べ直したときなど）、none（動かさない） */
+  function renderCard(dir = 'fade') {
     const total = S.order.length;
     if (!total) return;
     const idx = S.order[S.pos];
@@ -610,6 +615,12 @@
     $('#btn-prev').disabled = S.pos === 0;
     $('#btn-next').disabled = S.pos >= total - 1;
     window.scrollTo(0, 0);
+    if (dir !== 'none' && !reduceMotion.matches && el.card.animate) {
+      const from = dir === 'next' ? { opacity: 0, transform: 'translateX(18px)' }
+        : dir === 'prev' ? { opacity: 0, transform: 'translateX(-18px)' }
+          : { opacity: 0, transform: 'scale(.985)' };
+      el.card.animate([from, { opacity: 1, transform: 'none' }], { duration: 240, easing: EASE });
+    }
   }
 
   const GRID_STEP = 60;
@@ -628,7 +639,11 @@
     tmp.innerHTML = html.join('');
     const nodes = [...tmp.children];
     el.grid.append(...nodes);
-    nodes.forEach((node) => { hydrateImages(node); if (readObserver) readObserver.observe(node); });
+    nodes.forEach((node, j) => {
+      node.style.animationDelay = `${Math.min(j, 12) * 25}ms`;
+      hydrateImages(node);
+      if (readObserver) readObserver.observe(node);
+    });
     S.gridCount = end;
   }
   function renderGrid() {
@@ -700,7 +715,7 @@
     const np = Math.max(0, Math.min(S.order.length - 1, S.pos + delta));
     if (np === S.pos) return;
     S.pos = np;
-    renderCard();
+    renderCard(delta > 0 ? 'next' : 'prev');
   }
 
   function setView(v, focusPos) {
@@ -763,6 +778,35 @@
       saveSettings();
     }
     rebuild();
+  }
+
+  // ---------- 画面の明るさ ----------
+  // 最初の色は index.html の head の中で決めている（開いた瞬間に違う色が見えないように）
+  function applyScheme() {
+    const s = S.set.scheme;
+    const dark = s === 'dark' || (s !== 'light' && systemDark.matches);
+    document.documentElement.dataset.scheme = dark ? 'dark' : 'light';
+    const meta = $('meta[name="theme-color"]');
+    if (meta) meta.content = dark ? '#1c1c1e' : '#f6f5f1';
+    $$('#opt-scheme [data-sch]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sch === s)));
+  }
+
+  // ---------- 背景の写真の出どころ ----------
+  // index.html の head で選んだ番号（data-bg）から、作者と元のページ（Unsplash）を出す
+  async function showBgCredit() {
+    try {
+      const pick = +document.documentElement.dataset.bg;
+      const list = await (await fetch('bg/credits.json')).json();
+      const c = list[pick - 1];
+      if (!c) return;
+      const a = $('#bg-credit');
+      a.href = c.url;
+      a.title = `${c.author}（Unsplash で見る）`;
+      a.hidden = false;
+      $('#menu-bg').innerHTML = `背景の写真：<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.author)}（Unsplash で見る）</a>`;
+    } catch (e) {
+      // オフラインで一覧が取れないときは出さない
+    }
   }
 
   // ---------- テーマカラー ----------
@@ -899,17 +943,18 @@
       renderStatus();
     });
 
-    // カード：左右のスワイプ
-    let sx = 0, sy = 0, st = 0;
-    el.vCard.addEventListener('touchstart', (e) => {
-      const t = e.changedTouches[0];
-      sx = t.clientX; sy = t.clientY; st = Date.now();
-    }, { passive: true });
-    el.vCard.addEventListener('touchend', (e) => {
-      const t = e.changedTouches[0];
-      const dx = t.clientX - sx, dy = t.clientY - sy;
-      if (Date.now() - st < 800 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(dx < 0 ? 1 : -1);
-    }, { passive: true });
+    // iPad の Safari は、touchstart を受け取る要素がないとタッチ中に :active の見た目を出さない
+    document.addEventListener('touchstart', () => {}, { passive: true });
+
+    // 画面の明るさ
+    $('#opt-scheme').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-sch]');
+      if (!b) return;
+      S.set.scheme = b.dataset.sch;
+      saveSettings();
+      applyScheme();
+    });
+    systemDark.addEventListener('change', () => { if (S.set.scheme === 'auto') applyScheme(); });
 
     // キーボード
     document.addEventListener('keydown', (e) => {
@@ -957,6 +1002,8 @@
     $$('.version').forEach((x) => { x.textContent = `バージョン ${VERSION}`; });
     renderThemeOptions();
     applyTheme();
+    applyScheme();
+    showBgCredit();
     if (!/iPad|iPhone|Android|Mobile/.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent))) {
       document.body.classList.add('is-desktop');
     }

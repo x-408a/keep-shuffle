@@ -15,24 +15,25 @@
   --c-red: #f28b82; --c-orange: #fbbc04; --c-yellow: #fff475; --c-green: #ccff90;
   --c-teal: #a7ffeb; --c-blue: #cbf0f8; --c-cerulean: #aecbfa; --c-purple: #d7aefb;
   --c-pink: #fdcfe8; --c-brown: #e6c9a8; --c-gray: #e8eaed;
-  color-scheme: light dark;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1c1c1e;
-    --fg: #e8eaed;
-    --sub: #9aa0a6;
-    --line: #3c4043;
-    --panel: #26272a;
-    --accent: var(--t-dark, #f0a63a);
-    --accent-fg: #1c1c1e;
-    --mark: #8a6d00;
-    --note: #202124;
-    --shadow: 0 0 0 1px #3c4043;
-    --c-red: #5c2b29; --c-orange: #614a19; --c-yellow: #635d19; --c-green: #345920;
-    --c-teal: #16504b; --c-blue: #2d555e; --c-cerulean: #1e3a5f; --c-purple: #42275e;
-    --c-pink: #5b2245; --c-brown: #442f19; --c-gray: #3c3f43;
-  }
+/* ダーク：<html data-scheme="dark">（自動・ライト・ダークの判定は index.html の head と app.js） */
+:root[data-scheme="dark"] {
+  color-scheme: dark;
+  --bg: #1c1c1e;
+  --fg: #e8eaed;
+  --sub: #9aa0a6;
+  --line: #3c4043;
+  --panel: #26272a;
+  --accent: var(--t-dark, #f0a63a);
+  --accent-fg: #1c1c1e;
+  --mark: #8a6d00;
+  --note: #202124;
+  --shadow: 0 0 0 1px #3c4043;
+  --c-red: #5c2b29; --c-orange: #614a19; --c-yellow: #635d19; --c-green: #345920;
+  --c-teal: #16504b; --c-blue: #2d555e; --c-cerulean: #1e3a5f; --c-purple: #42275e;
+  --c-pink: #5b2245; --c-brown: #442f19; --c-gray: #3c3f43;
 }
 
 * { box-sizing: border-box; }
@@ -59,7 +60,8 @@ button, select, input { font: inherit; color: inherit; }
   cursor: pointer; user-select: none; -webkit-user-select: none;
   touch-action: manipulation;
 }
-.btn:active { transform: scale(.97); }
+.btn:active { transform: scale(.95); }
+.btn-primary:active { filter: brightness(.92); }
 .btn:disabled { opacity: .35; cursor: default; transform: none; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 .btn-danger { color: #d93025; }
@@ -166,7 +168,8 @@ main { padding: 16px 16px calc(96px + var(--safe-b)); }
 .read-dot { padding: 1px 6px; border-radius: 4px; background: rgba(127, 127, 127, .2); font-size: 11px; }
 mark { background: var(--mark); color: inherit; border-radius: 2px; }
 
-/* カード表示 */
+/* カード表示（ヘッダーとの間はグリッドの 2 倍） */
+.mode-card main { padding-top: 32px; }
 .view-card { max-width: 760px; margin: 0 auto; }
 .note-big { padding: 24px 28px 16px; font-size: 18px; line-height: 1.85; min-height: 40vh; }
 .note-big .note-imgs { margin: -24px -28px 16px; }
@@ -234,7 +237,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
   background: var(--sw-l); border: 3px solid var(--panel); box-shadow: 0 0 0 1px var(--line);
 }
 .swatch[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--fg); }
-@media (prefers-color-scheme: dark) { .swatch { background: var(--sw-d); } }
+:root[data-scheme="dark"] .swatch { background: var(--sw-d); }
 .menu-foot { display: flex; justify-content: flex-end; }
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; font-weight: 600; }
 .switch-row small { display: block; font-weight: 400; font-size: 12px; color: var(--sub); }
@@ -255,3 +258,182 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
   .note-big .note-imgs { margin: -18px -18px 14px; }
   .pager-btn { min-width: 96px; }
 }
+
+/* ---------- ガラス（Liquid Glass 風） ----------
+   ぼかし（backdrop-filter）は数の少ない面だけにかける：ヘッダー・ページ送り・カード表示の 1 枚・設定・取り込み。
+   グリッドのメモは数が多く iPad で重くなるので、ぼかさず半透明にする。 */
+:root {
+  --radius: 20px;
+  --glass: rgba(255, 255, 255, .55);
+  --glass-strong: rgba(255, 255, 255, .78);
+  --glass-soft: rgba(255, 255, 255, .35);
+  --glass-border: rgba(255, 255, 255, .75);
+  --glass-hi: inset 0 1px 0 rgba(255, 255, 255, .9), inset 0 -1px 1px rgba(255, 255, 255, .3);
+  --glass-shadow: 0 10px 30px rgba(30, 30, 60, .10), 0 1px 3px rgba(30, 30, 60, .06);
+  --glass-blur: blur(24px) saturate(180%);
+  --track: rgba(118, 118, 128, .14);
+  --knob: #ffffff;
+  --note: rgba(255, 255, 255, .8);
+  --shadow: var(--glass-hi), var(--glass-shadow);
+}
+:root[data-scheme="dark"] {
+  --glass: rgba(40, 40, 46, .5);
+  --glass-strong: rgba(58, 58, 64, .62);
+  --glass-soft: rgba(255, 255, 255, .06);
+  --glass-border: rgba(255, 255, 255, .14);
+  --glass-hi: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 1px rgba(255, 255, 255, .04);
+  --glass-shadow: 0 12px 32px rgba(0, 0, 0, .4), 0 1px 3px rgba(0, 0, 0, .3);
+  --track: rgba(118, 118, 128, .24);
+  --knob: rgba(255, 255, 255, .2);
+  --note: rgba(36, 36, 40, .78);
+  --shadow: var(--glass-hi), var(--glass-shadow);
+}
+
+/* 背景：開くたびにランダムに選ぶ写真（index.html の head で --bg-img に入れる）。
+   画像は先にぼかして小さくしてある。上にうすいベールをかけて、文字やガラスを読みやすくする */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-color: var(--bg);
+  background-image: linear-gradient(var(--veil), var(--veil)), var(--bg-img, none);
+  background-size: cover; background-position: center;
+  --veil: rgba(246, 245, 241, .35);
+}
+:root[data-scheme="dark"] body::before { --veil: rgba(20, 20, 22, .5); }
+
+/* ガラスの板 */
+.bar, .pager, .menu, .import-box, .view-card .note-big {
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-hi), var(--glass-shadow);
+}
+
+/* ヘッダー：浮いた板 */
+.bar {
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  width: calc(100% - 24px); max-width: 1400px; margin: 10px auto 0;
+  padding: 10px 14px 8px; border-radius: 26px;
+}
+.status { padding: 0 4px; }
+
+/* 下のページ送り：浮いたカプセル */
+.pager {
+  left: 50%; right: auto; bottom: calc(12px + var(--safe-b)); transform: translateX(-50%);
+  padding: 8px; gap: 10px; border-radius: 999px;
+}
+.pager-btn { min-width: 112px; }
+
+/* ボタン：ガラスのカプセル */
+.btn, .chip, .search input, select, .sort {
+  background: var(--glass-strong);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-hi), 0 1px 2px rgba(0, 0, 0, .05);
+}
+.btn-primary, .chip[aria-pressed="true"], .badge {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 78%, #fff), var(--accent));
+  border-color: color-mix(in srgb, var(--accent) 55%, #fff);
+  color: var(--accent-fg);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 4px 14px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+:root[data-scheme="dark"] .btn-primary, :root[data-scheme="dark"] .chip[aria-pressed="true"], :root[data-scheme="dark"] .badge {
+  border-color: color-mix(in srgb, var(--accent) 70%, #fff);
+}
+.btn-danger { color: #d93025; }
+:root[data-scheme="dark"] .btn-danger { color: #f28b82; }
+.btn:disabled { box-shadow: none; }
+
+/* 表示切り替え：くぼんだ溝の中を、白いガラスの粒が動く */
+.seg { background: var(--track); border: 0; padding: 3px; gap: 2px; }
+.seg button { border-radius: 999px; min-height: 38px; color: var(--sub); }
+.seg button[aria-pressed="true"] {
+  background: var(--knob); color: var(--fg);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .12), inset 0 1px 0 rgba(255, 255, 255, .6);
+}
+.seg-small button { min-height: 30px; }
+
+/* 絞り込みの欄：板の中の、一段明るいくぼみ */
+.filter {
+  background: var(--glass-soft); border: 1px solid var(--glass-border); border-radius: 20px;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .04);
+}
+select { border-radius: 12px; }
+
+/* メモ */
+.note { border: 1px solid var(--glass-border); }
+.note.c-red { background: color-mix(in srgb, var(--c-red) 82%, transparent); }
+.note.c-orange { background: color-mix(in srgb, var(--c-orange) 82%, transparent); }
+.note.c-yellow { background: color-mix(in srgb, var(--c-yellow) 82%, transparent); }
+.note.c-green { background: color-mix(in srgb, var(--c-green) 82%, transparent); }
+.note.c-teal { background: color-mix(in srgb, var(--c-teal) 82%, transparent); }
+.note.c-blue { background: color-mix(in srgb, var(--c-blue) 82%, transparent); }
+.note.c-cerulean { background: color-mix(in srgb, var(--c-cerulean) 82%, transparent); }
+.note.c-purple { background: color-mix(in srgb, var(--c-purple) 82%, transparent); }
+.note.c-pink { background: color-mix(in srgb, var(--c-pink) 82%, transparent); }
+.note.c-brown { background: color-mix(in srgb, var(--c-brown) 82%, transparent); }
+.note.c-gray { background: color-mix(in srgb, var(--c-gray) 82%, transparent); }
+.view-card .note-big { border-radius: 28px; }
+.view-card .note-big.c-red, .view-card .note-big.c-orange, .view-card .note-big.c-yellow, .view-card .note-big.c-green,
+.view-card .note-big.c-teal, .view-card .note-big.c-blue, .view-card .note-big.c-cerulean, .view-card .note-big.c-purple,
+.view-card .note-big.c-pink, .view-card .note-big.c-brown, .view-card .note-big.c-gray { box-shadow: var(--glass-hi), var(--glass-shadow); }
+.view-card .note-big:not([class*=" c-"]) { background: var(--glass-strong); }
+.note-big .note-imgs { border-radius: 27px 27px 0 0; }
+.tag { background: var(--glass-soft); border: 1px solid var(--glass-border); }
+.note-links a { background: var(--glass-soft); border-color: var(--glass-border); border-radius: 12px; }
+.note-read { background: var(--glass-soft); }
+
+/* 設定・取り込み：ガラスのシート */
+.menu { background: var(--glass-strong); border-radius: 28px; }
+.menu::backdrop { background: rgba(0, 0, 0, .18); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+.menu hr { border-top-color: var(--glass-border); }
+:root[data-scheme="dark"] .menu hr { border-top-color: rgba(255, 255, 255, .1); }
+.import { padding-top: 5vh; }
+.import-box { padding: 32px; border-radius: 28px; }
+.progress-bar { background: var(--track); }
+
+/* 背景の写真の元のページを開くボタン（左下） */
+.bg-credit {
+  position: fixed; left: 12px; bottom: calc(12px + var(--safe-b)); z-index: 9;
+  display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px;
+  border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--fg); text-decoration: none;
+  background: var(--glass);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-hi), var(--glass-shadow);
+  transition: transform .15s var(--ease);
+}
+.bg-credit:active { transform: scale(.95); }
+/* 幅が狭いときは、下のページ送りと重ならないよう上に逃がす */
+@media (max-width: 760px) { .mode-card .bg-credit { bottom: calc(84px + var(--safe-b)); } }
+
+/* ---------- 動き（ひかえめに） ---------- */
+body { transition: background-color .3s, color .3s; }
+.btn, .seg button, .chip, .swatch, .sort, select, .search input, .note-read {
+  transition: transform .15s var(--ease), background-color .2s, border-color .2s, color .2s, box-shadow .2s, opacity .2s, filter .15s;
+}
+.seg button:active, .chip:active { transform: scale(.95); }
+.swatch:active { transform: scale(.88); }
+.note { transition: background-color .3s, box-shadow .2s, transform .15s var(--ease); }
+.grid .note { animation: ks-in .35s var(--ease) backwards; }
+.grid .note:active { transform: scale(.98); }
+@media (hover: hover) {
+  .btn:hover:not(:disabled) { filter: brightness(.96); }
+  .grid .note:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0, 0, 0, .12), var(--shadow); }
+}
+.filter:not([hidden]) { animation: ks-drop .22s var(--ease); }
+.menu[open] { animation: ks-pop .22s var(--ease); }
+.menu[open]::backdrop { animation: ks-fade .22s ease; }
+.read-dot { animation: ks-fade .4s ease; }
+.empty, .import-box { animation: ks-fade .3s ease; }
+.note-imgs img { transition: opacity .3s; }
+.note-imgs img:not([src]) { opacity: 0; }
+@keyframes ks-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes ks-drop { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes ks-pop { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+@keyframes ks-fade { from { opacity: 0; } }
+/* 端末で「視差効果を減らす」をオンにしているときは動かさない */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; }
+}
+
+/* 設定の「画面の明るさ」は中身の幅にする */
+#opt-scheme { align-self: flex-start; }
