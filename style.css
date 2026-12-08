@@ -99,8 +99,12 @@ select {
 /* ヘッダーの段は grid で組む。Safari では検索欄（input）が自分の幅を持っていて、flex だと縮まずにはみ出すため、
    検索の列は minmax(0, 1fr)（残りの幅まで）に決め打ちする */
 .bar-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 10px; max-width: 1400px; margin: 0 auto; }
-.logo { margin: 0; flex: 0 0 auto; line-height: 0; }
-.logo img { display: block; width: 40px; height: 40px; border-radius: 11px; box-shadow: 0 2px 6px rgba(0, 0, 0, .18); }
+/* アプリのアイコン：ホーム画面のアイコンと同じ画像（黒地にすりガラスのメモ） */
+.logo { flex: 0 0 auto; margin: 0; line-height: 0; }
+.logo img {
+  display: block; width: 44px; height: 44px; border-radius: 12px;
+  box-shadow: 0 0 0 1px var(--glass-border), 0 3px 10px rgba(0, 0, 0, .18);
+}
 .search { min-width: 0; }
 .search input {
   display: block; width: 100%; min-width: 0; max-width: 100%; min-height: 44px; padding: 0 16px;
