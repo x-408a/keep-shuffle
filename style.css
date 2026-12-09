@@ -90,7 +90,7 @@ select {
 
 /* ---------- ヘッダー ---------- */
 .bar {
-  position: sticky; top: 0; z-index: 10;
+  position: sticky; top: 0; z-index: 11; /* 下のページ送り（10）より手前に。開いた絞り込みのパネルにページ送りがかぶらないように */
   padding: calc(env(safe-area-inset-top, 0px) + 10px) 16px 6px;
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
@@ -116,6 +116,10 @@ select {
 .bar-actions .btn-wide { flex: 1 1 0; width: auto; min-width: 48px; max-width: 120px; min-height: 48px; }
 .bar-actions .seg-view { flex: 2 1 0; min-width: 0; }
 .bar-actions .seg-view button { min-width: 0; min-height: 42px; padding: 0; }
+/* スマホ：表示切り替えの取り分を広げる（狭いと粒が縦長になり、両端で枠の丸みからはみ出して見えるため） */
+@media (max-width: 600px) {
+  .bar-actions .seg-view { flex-grow: 3; }
+}
 @media (max-width: 360px) {
   .bar-actions { gap: 6px; }
   .bar-actions .btn-wide { min-width: 40px; }
@@ -353,6 +357,12 @@ body::before {
   padding: 8px; gap: 10px; border-radius: 999px;
 }
 .pager-btn { min-width: 112px; }
+/* スマホ：画面の幅に収める */
+@media (max-width: 420px) {
+  .pager { max-width: calc(100% - 24px); gap: 6px; }
+  .pager-btn { min-width: 88px; }
+  .pager-pos { min-width: 0; flex: 1 1 auto; white-space: nowrap; }
+}
 
 /* ボタン：ガラスのカプセル */
 .btn, .chip, .search input, select {
